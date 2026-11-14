@@ -33,6 +33,11 @@ pub struct AppConfig {
     pub lupa_fator_zoom: f32,
     pub lupa_tamanho_janela: f32,
     pub lupa_pixel_art: bool,
+
+    #[serde(default)]
+    pub perfis_salvos: Vec<crate::app::PerfilJogo>,
+    #[serde(default)]
+    pub perfil_ativo_indice: usize,
 }
 
 impl Default for AppConfig {
@@ -61,6 +66,9 @@ impl Default for AppConfig {
             lupa_fator_zoom: 3.0,
             lupa_tamanho_janela: 300.0,
             lupa_pixel_art: false,
+
+            perfis_salvos: Vec::new(),
+            perfil_ativo_indice: 0,
         }
     }
 }

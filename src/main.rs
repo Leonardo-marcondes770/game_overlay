@@ -81,12 +81,18 @@ fn main() {
     let egui_ctx = egui::Context::default();
     let mut egui_glow = egui_glow::Painter::new(gl.clone(), "", None, false).expect("Falha ao inicializar o Egui");
 
-    // 👇 INICIALIZAÇÃO DO NOVO APP CENTRALIZADO!
     let mut app = GhostOverlayApp::new(&egui_ctx);
+
+    let mut ultimo_cursor = egui::CursorIcon::Default;
 
     while !backend.window.should_close() {
         backend.tick();
-        let raw_input = backend.take_raw_input();
+        let mut raw_input = backend.take_raw_input();
+        for event in &mut raw_input.events {
+            if let egui::Event::MouseWheel { delta, .. } = event {
+                *delta *= 40.0;
+            }
+        }
         
         // Atualiza os ticks em background (Lupa e Leitor)
         app.atualizar_tick(&egui_ctx);
@@ -109,7 +115,6 @@ fn main() {
 
         egui_ctx.begin_frame(raw_input);
 
-        // 👇 RENDERIZA TODA A UI DE FORMA LIMPA!
         app.renderizar_ui(&egui_ctx);
 
         if app.deve_fechar {
@@ -117,6 +122,33 @@ fn main() {
         }
 
         let full_output = egui_ctx.end_frame();
+
+        let novo_cursor = full_output.platform_output.cursor_icon;
+        if novo_cursor != ultimo_cursor {
+            ultimo_cursor = novo_cursor;
+            let cursor_glfw = match novo_cursor {
+                egui::CursorIcon::Default => None,
+                egui::CursorIcon::PointingHand => {
+                    Some(glfw::Cursor::standard(glfw::StandardCursor::Hand))
+                }
+                egui::CursorIcon::Text => {
+                    Some(glfw::Cursor::standard(glfw::StandardCursor::IBeam))
+                }
+                egui::CursorIcon::Crosshair => {
+                    Some(glfw::Cursor::standard(glfw::StandardCursor::Crosshair))
+                }
+                egui::CursorIcon::ResizeHorizontal
+                | egui::CursorIcon::ResizeNwSe
+                | egui::CursorIcon::ResizeNeSw => {
+                    Some(glfw::Cursor::standard(glfw::StandardCursor::HResize))
+                }
+                egui::CursorIcon::ResizeVertical => {
+                    Some(glfw::Cursor::standard(glfw::StandardCursor::VResize))
+                }
+                _ => None,
+            };
+            backend.window.set_cursor(cursor_glfw);
+        }
         
         // Controle de Input (Passthrough)
         if app.leitor.modo_selecao || app.lupa.selecionando_centro {

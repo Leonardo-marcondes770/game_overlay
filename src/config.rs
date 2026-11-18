@@ -1,8 +1,14 @@
 // src/config.rs
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
+use crate::crosshair::GerenciadorMira;
 use crate::filtros::ModoDaltonismo;
+use crate::viewComfort::GerenciadorConforto;
+
+fn default_true() -> bool {
+    true
+}
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct AppConfig {
@@ -28,16 +34,26 @@ pub struct AppConfig {
     pub largura_area_mouse: f32,
     pub altura_area_mouse: f32,
 
+    // Lupa
     pub lupa_ativa: bool,
     pub lupa_modo_mouse: bool,
     pub lupa_fator_zoom: f32,
     pub lupa_tamanho_janela: f32,
     pub lupa_pixel_art: bool,
 
+    // Mira Auxiliar e Conforto Visual (autocontidos nos respectivos módulos)
+    #[serde(default)]
+    pub mira: GerenciadorMira,
+    #[serde(default)]
+    pub conforto: GerenciadorConforto,
+
+    // Perfis e Interface
     #[serde(default)]
     pub perfis_salvos: Vec<crate::app::PerfilJogo>,
     #[serde(default)]
     pub perfil_ativo_indice: usize,
+    #[serde(default = "default_true")]
+    pub mostrar_logo_flutuante: bool,
 }
 
 impl Default for AppConfig {
@@ -50,7 +66,7 @@ impl Default for AppConfig {
             saturacao: 1.0,
             limitador_ligado: false,
             limite_volume: 0.5,
-            
+
             leitor_ativo: false,
             tts_volume: 1.0,
             tts_velocidade: 1.0,
@@ -67,18 +83,22 @@ impl Default for AppConfig {
             lupa_tamanho_janela: 300.0,
             lupa_pixel_art: false,
 
+            mira: GerenciadorMira::default(),
+            conforto: GerenciadorConforto::default(),
+
             perfis_salvos: Vec::new(),
             perfil_ativo_indice: 0,
+            mostrar_logo_flutuante: true,
         }
     }
 }
 
 impl AppConfig {
-    // Descobre onde é o AppData do usuário e cria a pasta do nosso programa
     fn obter_caminho_arquivo() -> PathBuf {
-        let mut caminho = PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".to_string()));
+        let mut caminho =
+            PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".to_string()));
         caminho.push("GhostOverlay");
-        let _ = fs::create_dir_all(&caminho); // Cria a pasta se não existir
+        let _ = fs::create_dir_all(&caminho);
         caminho.push("config.json");
         caminho
     }

@@ -3,12 +3,14 @@ pub mod profile;
 pub mod tema;
 mod ui;
 
-use egui::{Context, TextureHandle};
+use egui::{Context, Pos2, TextureHandle};
 use crate::audio::GerenciadorAudio;
 use crate::config::AppConfig;
+use crate::crosshair::GerenciadorMira;
 use crate::filtros::{self, ModoDaltonismo};
 use crate::leitor::GerenciadorLeitor;
 use crate::lupa::GerenciadorLupa;
+use crate::viewComfort::GerenciadorConforto;
 
 pub use profile::PerfilJogo;
 pub use tema::aplicar_tema_ghost;
@@ -33,7 +35,10 @@ pub struct GhostOverlayApp {
     pub lupa: GerenciadorLupa,
     pub leitor: GerenciadorLeitor,
     pub audio: GerenciadorAudio,
+    pub mira: GerenciadorMira,
+    pub conforto: GerenciadorConforto,
     pub logo_texture: Option<TextureHandle>,
+    pub pos_logo_flutuante: Option<Pos2>,
     pub modo_menu_interativo: bool,
     pub aba_atual: AbaMenu,
     pub perfil_atual: usize,
@@ -71,12 +76,16 @@ impl GhostOverlayApp {
         let mut audio = GerenciadorAudio::new();
         let mut leitor = GerenciadorLeitor::new(ctx.clone());
         let mut lupa = GerenciadorLupa::new(ctx.clone());
+        let mut mira = GerenciadorMira::default();
+        let mut conforto = GerenciadorConforto::default();
 
         perfis[perfil_atual].aplicar_ao_sistema(
             &mut config,
             &mut audio,
             &mut leitor,
             &mut lupa,
+            &mut mira,
+            &mut conforto,
         );
 
         Self {
@@ -84,7 +93,10 @@ impl GhostOverlayApp {
             lupa,
             leitor,
             audio,
+            mira,
+            conforto,
             logo_texture,
+            pos_logo_flutuante: None,
             modo_menu_interativo: true,
             aba_atual: AbaMenu::Perfis,
             perfil_atual,
@@ -95,9 +107,33 @@ impl GhostOverlayApp {
         }
     }
 
+    pub fn alternar_menu(&mut self) {
+        self.modo_menu_interativo = !self.modo_menu_interativo;
+        if !self.modo_menu_interativo {
+            self.leitor.modo_selecao = false;
+            self.lupa.selecionando_centro = false;
+        }
+    }
+
+    pub fn deve_interceptar_mouse(&self, ctx: &Context) -> bool {
+        if self.leitor.modo_selecao || self.lupa.selecionando_centro {
+            return true;
+        }
+        if self.modo_menu_interativo || self.config.mostrar_logo_flutuante {
+            return ctx.wants_pointer_input() || ctx.is_using_pointer();
+        }
+        false
+    }
+
     pub(crate) fn salvar_estado_no_perfil_atual(&mut self) {
         if let Some(perfil) = self.perfis.get_mut(self.perfil_atual) {
-            perfil.atualizar_com_estado(&self.config, &self.leitor, &self.lupa);
+            perfil.atualizar_com_estado(
+                &self.config,
+                &self.leitor,
+                &self.lupa,
+                &self.mira,
+                &self.conforto,
+            );
         }
     }
 
@@ -121,6 +157,8 @@ impl GhostOverlayApp {
             &mut self.audio,
             &mut self.leitor,
             &mut self.lupa,
+            &mut self.mira,
+            &mut self.conforto,
         );
     }
 
@@ -151,19 +189,21 @@ impl GhostOverlayApp {
     }
 
     pub fn renderizar_ui(&mut self, ctx: &Context) {
-        if self.modo_menu_interativo || self.leitor.modo_selecao || self.lupa.selecionando_centro {
-            if self.modo_menu_interativo {
-                self.renderizar_janela_principal(ctx);
-            } else {
-                self.leitor.executar_selecao_invisivel(ctx);
-                self.lupa.executar_selecao_centro(ctx);
+        if self.modo_menu_interativo {
+            self.renderizar_janela_principal(ctx);
+        } else if self.leitor.modo_selecao || self.lupa.selecionando_centro {
+            self.leitor.executar_selecao_invisivel(ctx);
+            self.lupa.executar_selecao_centro(ctx);
 
-                if !self.leitor.modo_selecao && !self.lupa.selecionando_centro {
-                    self.modo_menu_interativo = true;
-                }
+            if !self.leitor.modo_selecao && !self.lupa.selecionando_centro {
+                self.modo_menu_interativo = true;
             }
+        } else if self.config.mostrar_logo_flutuante {
+            self.renderizar_logo_flutuante(ctx);
         }
 
+        self.conforto.renderizar_overlay(ctx);
+        self.mira.renderizar_overlay(ctx);
         self.leitor.renderizar_overlay_debug(ctx);
         self.lupa.renderizar_janela(ctx);
     }
@@ -188,6 +228,9 @@ impl GhostOverlayApp {
         self.config.lupa_fator_zoom = self.lupa.fator_zoom;
         self.config.lupa_tamanho_janela = self.lupa.tamanho_janela;
         self.config.lupa_pixel_art = self.lupa.pixel_art;
+
+        self.config.mira = self.mira.clone();
+        self.config.conforto = self.conforto.clone();
 
         self.config.salvar();
 

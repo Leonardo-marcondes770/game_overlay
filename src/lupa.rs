@@ -210,7 +210,7 @@ impl GerenciadorLupa {
     // EXATAMENTE iguais ao código anterior (coloque-as aqui embaixo).
 
     pub fn exibir_ui(&mut self, ui: &mut Ui) -> bool {
-        ui.heading("🔍 Lupa de Acessibilidade");
+        ui.heading("Lupa da Tela");
         ui.separator();
         
         ui.checkbox(&mut self.ativo, "Ligar Lupa na Tela");
@@ -341,7 +341,7 @@ impl GerenciadorLupa {
                     }
                 });
         } else {
-            egui::Window::new("🔍 Lupa de Foco")
+            egui::Window::new("Lupa")
                 .resizable(true)
                 .min_size(Vec2::new(50.0, 50.0))
                 .default_size(Vec2::new(exibir_w, exibir_h))

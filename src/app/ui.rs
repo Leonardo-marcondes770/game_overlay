@@ -34,6 +34,73 @@ fn rect_monitor_principal(ctx: &Context) -> Rect {
 }
 
 impl GhostOverlayApp {
+    pub(super) fn renderizar_logo_flutuante(&mut self, ctx: &Context) {
+        let monitor = rect_monitor_principal(ctx);
+        let diametro = 54.0;
+
+        let mut pos = self
+            .pos_logo_flutuante
+            .unwrap_or_else(|| egui::pos2(monitor.min.x + 24.0, monitor.min.y + 24.0));
+
+        egui::Area::new(egui::Id::new("ghost_logo_flutuante"))
+            .order(Order::Foreground)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                let (rect, resp) = ui.allocate_exact_size(
+                    Vec2::splat(diametro),
+                    egui::Sense::click_and_drag(),
+                );
+
+                if resp.dragged() {
+                    pos += resp.drag_delta();
+                    pos.x = pos.x.clamp(monitor.min.x, monitor.max.x - diametro);
+                    pos.y = pos.y.clamp(monitor.min.y, monitor.max.y - diametro);
+                    self.pos_logo_flutuante = Some(pos);
+                } else if self.pos_logo_flutuante.is_none() {
+                    self.pos_logo_flutuante = Some(pos);
+                }
+
+                let cor_borda = if resp.hovered() || resp.dragged() {
+                    COR_DESTAQUE_AZUL
+                } else {
+                    COR_CIANO
+                };
+
+                let centro = rect.center();
+                let raio = diametro * 0.5 - 1.0;
+
+                ui.painter()
+                    .circle_filled(centro, raio, COR_FUNDO_SIDEBAR);
+                ui.painter()
+                    .circle_stroke(centro, raio, Stroke::new(2.0, cor_borda));
+
+                if let Some(tex) = &self.logo_texture {
+                    let img_rect = Rect::from_center_size(centro, Vec2::splat(34.0));
+                    egui::Image::new(tex).paint_at(ui, img_rect);
+                } else {
+                    ui.painter().text(
+                        centro,
+                        Align2::CENTER_CENTER,
+                        "👻",
+                        egui::FontId::proportional(26.0),
+                        Color32::WHITE,
+                    );
+                }
+
+                if resp.clicked() {
+                    self.modo_menu_interativo = true;
+                }
+
+                if resp.secondary_clicked() {
+                    self.config.mostrar_logo_flutuante = false;
+                }
+
+                resp.on_hover_text(
+                    "GhostOverlay\n• Clique esquerdo: Abrir menu\n• Arraste: Mover logo\n• Clique direito: Esconder logo",
+                );
+            });
+    }
+
     pub(super) fn renderizar_janela_principal(&mut self, ctx: &Context) {
         let monitor = rect_monitor_principal(ctx);
         let largura_inicial = (monitor.width() * 0.80).clamp(1040.0, 1280.0);
@@ -250,7 +317,6 @@ impl GhostOverlayApp {
             .id_salt("scroll_lista_perfis")
             .max_height(altura_lista)
             .show(&mut sidebar_ui, |ui| {
-
                 let qtd = self.perfis.len();
                 for idx in 0..qtd {
                     let selecionado =
@@ -349,7 +415,6 @@ impl GhostOverlayApp {
             .id_salt("scroll_conteudo_geral")
             .auto_shrink([false, false])
             .show(&mut content_ui, |ui| {
-
                 Frame::none()
                     .inner_margin(Margin {
                         left: 0.0,
@@ -442,7 +507,7 @@ impl GhostOverlayApp {
                         }
                         if ui
                             .button("—")
-                            .on_hover_text("Ocultar Menu (Shift+F11 para reabrir)")
+                            .on_hover_text("Minimizar Menu (Shift+F11 para alternar)")
                             .clicked()
                         {
                             self.modo_menu_interativo = false;
@@ -644,6 +709,16 @@ impl GhostOverlayApp {
                 self.salvar_estado_no_perfil_atual();
             }
         });
+
+        ui.add_space(12.0);
+
+        // Card 4: Mira Auxiliar
+        card.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if self.mira.exibir_ui(ui) {
+                self.salvar_estado_no_perfil_atual();
+            }
+        });
     }
 
     fn desenhar_cards_direita(&mut self, ui: &mut Ui, ctx: &Context) {
@@ -697,6 +772,16 @@ impl GhostOverlayApp {
                 self.modo_menu_interativo = false;
             }
         });
+
+        ui.add_space(12.0);
+
+        // Card 6: Conforto Visual (Cinetose)
+        card.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if self.conforto.exibir_ui(ui) {
+                self.salvar_estado_no_perfil_atual();
+            }
+        });
     }
 
     fn renderizar_aba_guia(&self, ui: &mut Ui) {
@@ -705,6 +790,9 @@ impl GhostOverlayApp {
             ui.heading(RichText::new("Atalhos e Controles").strong());
             ui.add_space(8.0);
             ui.label("• Shift + F11: Oculta ou exibe este menu sobre o jogo.");
+            ui.label(
+                "• Logo Flutuante: Ao minimizar, arraste a logo pela tela, clique esquerdo para abrir o menu ou clique direito para escondê-la.",
+            );
             ui.label(
                 "• Perfis Dinâmicos: Clique em '+ Novo Perfil' para criar presets, '✏' para renomear ou '🗑' para excluir. Perfis com ponto ciano ainda não foram utilizados.",
             );
@@ -725,12 +813,23 @@ impl GhostOverlayApp {
             ui.set_width(ui.available_width());
             ui.heading(RichText::new("Gerenciamento do Software").strong());
             ui.add_space(8.0);
+
+            ui.scope(|ui| {
+                ui.visuals_mut().selection.bg_fill = COR_CIANO;
+                ui.checkbox(
+                    &mut self.config.mostrar_logo_flutuante,
+                    "Minimizar para logo flutuante na tela",
+                );
+            });
+            ui.label("Quando oculta, pressione Shift + F11 para reabrir o menu.");
+
+            ui.add_space(12.0);
             ui.label("Caminho do arquivo de configuração:");
             ui.monospace("%APPDATA%/GhostOverlay/config.json");
             ui.add_space(16.0);
 
             ui.horizontal(|ui| {
-                if ui.button("⚠️ Resetar Tudo").clicked() {
+                if ui.button("Resetar Tudo").clicked() {
                     self.config = AppConfig::default();
                     filtros::atualizar_filtros(
                         self.config.filtro_atual,
@@ -745,6 +844,8 @@ impl GhostOverlayApp {
                     self.leitor.texto_extraido =
                         String::from("Nenhum texto processado ainda.");
                     self.lupa.ativo = false;
+                    self.mira = crate::crosshair::GerenciadorMira::default();
+                    self.conforto = crate::viewComfort::GerenciadorConforto::default();
                     self.salvar_estado_no_perfil_atual();
                 }
 

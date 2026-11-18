@@ -1,10 +1,12 @@
-// src/app/perfis.rs
+// src/app/profile.rs
 use serde::{Deserialize, Serialize};
 use crate::audio::GerenciadorAudio;
 use crate::config::AppConfig;
+use crate::crosshair::GerenciadorMira;
 use crate::filtros::{self, ModoDaltonismo};
 use crate::leitor::GerenciadorLeitor;
 use crate::lupa::GerenciadorLupa;
+use crate::viewComfort::GerenciadorConforto;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct PerfilJogo {
@@ -31,6 +33,10 @@ pub struct PerfilJogo {
     pub lupa_fator_zoom: f32,
     pub lupa_tamanho_janela: f32,
     pub lupa_pixel_art: bool,
+    #[serde(default)]
+    pub mira: GerenciadorMira,
+    #[serde(default)]
+    pub conforto: GerenciadorConforto,
 }
 
 impl PerfilJogo {
@@ -59,6 +65,8 @@ impl PerfilJogo {
             lupa_fator_zoom: c.lupa_fator_zoom,
             lupa_tamanho_janela: c.lupa_tamanho_janela,
             lupa_pixel_art: c.lupa_pixel_art,
+            mira: c.mira.clone(),
+            conforto: c.conforto.clone(),
         }
     }
 
@@ -67,6 +75,8 @@ impl PerfilJogo {
         config: &AppConfig,
         leitor: &GerenciadorLeitor,
         lupa: &GerenciadorLupa,
+        mira: &GerenciadorMira,
+        conforto: &GerenciadorConforto,
     ) {
         self.utilizado = true;
         self.filtro_atual = config.filtro_atual;
@@ -90,6 +100,8 @@ impl PerfilJogo {
         self.lupa_fator_zoom = lupa.fator_zoom;
         self.lupa_tamanho_janela = lupa.tamanho_janela;
         self.lupa_pixel_art = lupa.pixel_art;
+        self.mira = mira.clone();
+        self.conforto = conforto.clone();
     }
 
     pub fn aplicar_ao_sistema(
@@ -98,6 +110,8 @@ impl PerfilJogo {
         audio: &mut GerenciadorAudio,
         leitor: &mut GerenciadorLeitor,
         lupa: &mut GerenciadorLupa,
+        mira: &mut GerenciadorMira,
+        conforto: &mut GerenciadorConforto,
     ) {
         config.filtro_atual = self.filtro_atual;
         config.brilho = self.brilho;
@@ -126,6 +140,9 @@ impl PerfilJogo {
         lupa.fator_zoom = self.lupa_fator_zoom;
         lupa.tamanho_janela = self.lupa_tamanho_janela;
         lupa.pixel_art = self.lupa_pixel_art;
+
+        *mira = self.mira.clone();
+        *conforto = self.conforto.clone();
 
         filtros::atualizar_filtros(
             self.filtro_atual,

@@ -1,4 +1,3 @@
-// src/overlay.rs
 use egui_window_glfw_passthrough::{GlfwBackend, GlfwConfig};
 use global_hotkey::{
     hotkey::{Code, HotKey, Modifiers},

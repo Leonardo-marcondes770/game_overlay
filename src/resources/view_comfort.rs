@@ -1,7 +1,8 @@
 // src/viewComfort.rs
 use egui::{Color32, Context, Order, Rect, Stroke, Ui};
 use serde::{Deserialize, Serialize};
-use crate::app::tema::{cabecalho_card_com_reset, slider_com_caixa, COR_CIANO};
+use crate::app::icons::BancoIcones;
+use crate::app::theme::{cabecalho_card_com_reset, slider_com_caixa, COR_BRANCO};
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum TipoAncora {
@@ -69,13 +70,14 @@ fn rect_monitor_principal(ctx: &Context) -> Rect {
 }
 
 impl GerenciadorConforto {
-    pub fn exibir_ui(&mut self, ui: &mut Ui) -> bool {
+    pub fn exibir_ui(&mut self, ui: &mut Ui, icones: &BancoIcones) -> bool {
         let mut mudou = false;
 
         if cabecalho_card_com_reset(
-            ui,
-            "Conforto Visual (Cinetose)",
-            "Restaurar redução de motion sickness",
+          ui,
+          icones,
+          "Redução de Cinetose",
+          "Restaurar configurações de conforto visual",
         ) {
             *self = Self::default();
             mudou = true;
@@ -87,7 +89,7 @@ impl GerenciadorConforto {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(if self.ativo { "Ligado" } else { "Desligado" });
                 ui.scope(|ui| {
-                    ui.visuals_mut().selection.bg_fill = COR_CIANO;
+                    ui.visuals_mut().selection.bg_fill = COR_BRANCO;
                     mudou |= ui.checkbox(&mut self.ativo, "").changed();
                 });
             });
@@ -126,7 +128,7 @@ impl GerenciadorConforto {
 
         ui.add_space(8.0);
         ui.scope(|ui| {
-            ui.visuals_mut().selection.bg_fill = COR_CIANO;
+            ui.visuals_mut().selection.bg_fill = COR_BRANCO;
             mudou |= ui
                 .checkbox(
                     &mut self.vinheta_ativa,

@@ -1,15 +1,8 @@
 // src/main.rs
 mod app;
-mod audio;
-mod config;
-mod viewComfort;
-mod filtros;
-mod leitor;
-mod lupa;
-mod crosshair;
-mod overlay;
-mod tradutor;
+mod resources;
+mod system;
 
 fn main() {
-    overlay::executar();
+    system::overlay::executar();
 }

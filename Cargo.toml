@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 egui = "0.29"
 egui_glow = "0.29"
+resvg = "0.44"
 
 tts = "0.26"
 

@@ -1,17 +1,60 @@
 // src/app/profile.rs
 use serde::{Deserialize, Serialize};
-use crate::audio::GerenciadorAudio;
-use crate::config::AppConfig;
-use crate::crosshair::GerenciadorMira;
-use crate::filtros::{self, ModoDaltonismo};
-use crate::leitor::GerenciadorLeitor;
-use crate::lupa::GerenciadorLupa;
-use crate::viewComfort::GerenciadorConforto;
+use crate::resources::audio::GerenciadorAudio;
+use crate::system::config::AppConfig;
+use crate::resources::crosshair::GerenciadorMira;
+use crate::resources::filters::{self, ModoDaltonismo};
+use crate::resources::reader::reader::GerenciadorLeitor;
+use crate::resources::magnifying_glass::GerenciadorLupa;
+use crate::resources::view_comfort::GerenciadorConforto;
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
+pub enum CardFuncao {
+    AjustesImagem,
+    FiltroDaltonismo,
+    LimitadorAudio,
+    MiraAuxiliar,
+    Lupa,
+    LeitorTela,
+    ConfortoVisual,
+}
+
+impl CardFuncao {
+    pub fn todos() -> &'static [CardFuncao] {
+        &[
+            CardFuncao::AjustesImagem,
+            CardFuncao::FiltroDaltonismo,
+            CardFuncao::LimitadorAudio,
+            CardFuncao::MiraAuxiliar,
+            CardFuncao::Lupa,
+            CardFuncao::LeitorTela,
+            CardFuncao::ConfortoVisual,
+        ]
+    }
+
+    pub fn titulo(&self) -> &'static str {
+        match self {
+            Self::AjustesImagem => "Ajustes de Exibição Visual",
+            Self::FiltroDaltonismo => "Filtros para Daltonismo",
+            Self::LimitadorAudio => "Limitador de Pico Sonoro",
+            Self::MiraAuxiliar => "Mira de Referência Central",
+            Self::Lupa => "Ampliador de Tela",
+            Self::LeitorTela => "Leitor de Tela (OCR e Voz)",
+            Self::ConfortoVisual => "Redução de Cinetose",
+        }
+    }
+}
+
+pub fn default_cards_ativos() -> Vec<CardFuncao> {
+    CardFuncao::todos().to_vec()
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct PerfilJogo {
     pub nome: String,
     pub utilizado: bool,
+    #[serde(default = "default_cards_ativos")]
+    pub cards_ativos: Vec<CardFuncao>,
     pub filtro_atual: ModoDaltonismo,
     pub brilho: f32,
     pub contraste: f32,
@@ -44,6 +87,7 @@ impl PerfilJogo {
         Self {
             nome,
             utilizado,
+            cards_ativos: default_cards_ativos(),
             filtro_atual: c.filtro_atual,
             brilho: c.brilho,
             contraste: c.contraste,
@@ -113,18 +157,31 @@ impl PerfilJogo {
         mira: &mut GerenciadorMira,
         conforto: &mut GerenciadorConforto,
     ) {
-        config.filtro_atual = self.filtro_atual;
-        config.brilho = self.brilho;
-        config.contraste = self.contraste;
-        config.saturacao = self.saturacao;
-        config.intensidade = self.intensidade;
-        config.limitador_ligado = self.limitador_ligado;
+        let tem_imagem = self.cards_ativos.contains(&CardFuncao::AjustesImagem);
+        let tem_filtro = self.cards_ativos.contains(&CardFuncao::FiltroDaltonismo);
+        let tem_audio = self.cards_ativos.contains(&CardFuncao::LimitadorAudio);
+        let tem_leitor = self.cards_ativos.contains(&CardFuncao::LeitorTela);
+        let tem_lupa = self.cards_ativos.contains(&CardFuncao::Lupa);
+        let tem_mira = self.cards_ativos.contains(&CardFuncao::MiraAuxiliar);
+        let tem_conforto = self.cards_ativos.contains(&CardFuncao::ConfortoVisual);
+
+        config.filtro_atual = if tem_filtro {
+            self.filtro_atual
+        } else {
+            ModoDaltonismo::Desativado
+        };
+        config.brilho = if tem_imagem { self.brilho } else { 0.0 };
+        config.contraste = if tem_imagem { self.contraste } else { 1.0 };
+        config.saturacao = if tem_imagem { self.saturacao } else { 1.0 };
+        config.intensidade = if tem_filtro { self.intensidade } else { 1.0 };
+
+        config.limitador_ligado = tem_audio && self.limitador_ligado;
         config.limite_volume = self.limite_volume;
 
-        audio.set_ativo(self.limitador_ligado);
+        audio.set_ativo(config.limitador_ligado);
         audio.set_limite(self.limite_volume);
 
-        leitor.ativo = self.leitor_ativo;
+        leitor.ativo = tem_leitor && self.leitor_ativo;
         leitor.tts_volume = self.tts_volume;
         leitor.tts_velocidade = self.tts_velocidade;
         leitor.tts_pitch = self.tts_pitch;
@@ -135,21 +192,28 @@ impl PerfilJogo {
         leitor.altura_area_mouse = self.altura_area_mouse;
         leitor.atualizar_config_tts();
 
-        lupa.ativo = self.lupa_ativa;
+        lupa.ativo = tem_lupa && self.lupa_ativa;
         lupa.modo_mouse = self.lupa_modo_mouse;
         lupa.fator_zoom = self.lupa_fator_zoom;
         lupa.tamanho_janela = self.lupa_tamanho_janela;
         lupa.pixel_art = self.lupa_pixel_art;
 
         *mira = self.mira.clone();
-        *conforto = self.conforto.clone();
+        if !tem_mira {
+            mira.ativo = false;
+        }
 
-        filtros::atualizar_filtros(
-            self.filtro_atual,
-            self.brilho,
-            self.contraste,
-            self.saturacao,
-            self.intensidade,
+        *conforto = self.conforto.clone();
+        if !tem_conforto {
+            conforto.ativo = false;
+        }
+
+        crate::resources::filters::atualizar_filtros(
+            config.filtro_atual,
+            config.brilho,
+            config.contraste,
+            config.saturacao,
+            config.intensidade,
         );
     }
 }

@@ -1,8 +1,9 @@
 // src/crosshair.rs
 use egui::{Color32, Context, Order, Pos2, Rect, RichText, Stroke, Ui};
 use serde::{Deserialize, Serialize};
-use crate::app::tema::{
-    cabecalho_card_com_reset, slider_com_caixa, COR_CIANO, COR_DESTAQUE_AZUL, COR_PERIGO,
+use crate::app::icons::BancoIcones;
+use crate::app::theme::{
+    cabecalho_card_com_reset, slider_com_caixa, COR_BRANCO, COR_DESTAQUE_AZUL, COR_PERIGO,
 };
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -45,7 +46,7 @@ impl CorMira {
     pub fn color32(&self) -> Color32 {
         match self {
             Self::Branco => Color32::WHITE,
-            Self::Ciano => COR_CIANO,
+            Self::Ciano => COR_BRANCO,
             Self::Azul => COR_DESTAQUE_AZUL,
             Self::Vermelho => COR_PERIGO,
         }
@@ -101,13 +102,14 @@ fn centro_monitor_principal(ctx: &Context) -> Pos2 {
 }
 
 impl GerenciadorMira {
-    pub fn exibir_ui(&mut self, ui: &mut Ui) -> bool {
+    pub fn exibir_ui(&mut self, ui: &mut Ui, icones: &BancoIcones) -> bool {
         let mut mudou = false;
 
         if cabecalho_card_com_reset(
-            ui,
-            "Mira Auxiliar",
-            "Restaurar configurações da mira central",
+          ui,
+          icones,
+          "Mira de Referência Central",
+          "Restaurar configurações da mira de referência",
         ) {
             *self = Self::default();
             mudou = true;
@@ -119,7 +121,7 @@ impl GerenciadorMira {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(if self.ativo { "Ligada" } else { "Desligada" });
                 ui.scope(|ui| {
-                    ui.visuals_mut().selection.bg_fill = COR_CIANO;
+                    ui.visuals_mut().selection.bg_fill = COR_BRANCO;
                     mudou |= ui.checkbox(&mut self.ativo, "").changed();
                 });
             });
@@ -189,7 +191,7 @@ impl GerenciadorMira {
 
         ui.add_space(6.0);
         ui.scope(|ui| {
-            ui.visuals_mut().selection.bg_fill = COR_CIANO;
+            ui.visuals_mut().selection.bg_fill = COR_BRANCO;
             mudou |= ui
                 .checkbox(
                     &mut self.contorno_alto_contraste,

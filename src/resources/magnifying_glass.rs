@@ -1,6 +1,6 @@
 // src/lupa.rs
 use std::sync::{Arc, Mutex};
-use std::sync::mpsc::{sync_channel, Receiver}; // 👇 Usando sync_channel
+use std::sync::mpsc::{sync_channel, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -8,6 +8,9 @@ use egui::{Align2, Color32, ColorImage, Context, FontId, Id, Pos2, TextureHandle
 use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
 use xcap::Monitor;
+
+use crate::app::icons::BancoIcones;
+use crate::app::theme::{cabecalho_card_com_reset, slider_com_caixa, COR_BRANCO};
 
 #[derive(Clone)]
 struct LupaConfigSync {
@@ -39,7 +42,7 @@ pub struct GerenciadorLupa {
 
 impl GerenciadorLupa {
     pub fn new(ctx: Context) -> Self {
-        // 👇 OTIMIZAÇÃO 1: Buffer de apenas 1 frame! Se Egui não ler a tempo, descarta para poupar RAM.
+        // OTIMIZAÇÃO 1: Buffer de apenas 1 frame. Se Egui não ler a tempo, descarta para poupar RAM.
         let (tx, rx) = sync_channel::<ColorImage>(1); 
         
         let config_sync = Arc::new(Mutex::new(LupaConfigSync {
@@ -60,7 +63,7 @@ impl GerenciadorLupa {
             let mut loops_sem_atualizar = 0;
 
             loop {
-                let inicio_frame = Instant::now(); // 👇 OTIMIZAÇÃO 2: Medir o tempo do processador!
+                let inicio_frame = Instant::now(); // OTIMIZAÇÃO 2: Medir o tempo do processador
 
                 loops_sem_atualizar += 1;
                 if loops_sem_atualizar > 100 {
@@ -87,13 +90,13 @@ impl GerenciadorLupa {
                     }
 
                     if let Some(color_img) = Self::capturar_regiao(c_x, c_y, config.largura_origem, config.altura_origem, &monitores_cacheados) {
-                        // try_send envia sem bloquear. Se o buffer(1) estiver cheio, ele ignora e não sobrecarrega a máquina!
+                        // try_send envia sem bloquear. Se o buffer(1) estiver cheio, ignora para não sobrecarregar a máquina
                         if tx.try_send(color_img).is_ok() {
                             ctx_thread.request_repaint(); 
                         }
                     }
                     
-                    // OTIMIZAÇÃO 2 CONTINUAÇÃO: Desconta o tempo da captura do tempo de descanso!
+                    // OTIMIZAÇÃO 2 CONTINUAÇÃO: Desconta o tempo da captura do tempo de descanso
                     let tempo_gasto = inicio_frame.elapsed();
                     let delay_alvo = Duration::from_millis(1000 / config.fps_captura.max(1));
                     
@@ -151,7 +154,7 @@ impl GerenciadorLupa {
         
         if clip_w == 0 || clip_h == 0 { return None; }
         
-        // 👇 OTIMIZAÇÃO 3: Corte Manual Nativo! Arranca o imageops e copia os bits diretamente para a memória.
+        // OTIMIZAÇÃO 3: Corte Manual Nativo. Copia os bits diretamente para a memória.
         let src_bytes = img.as_raw();
         let mut pixels = Vec::with_capacity((clip_w * clip_h) as usize);
         
@@ -197,7 +200,7 @@ impl GerenciadorLupa {
         while let Ok(img) = self.rx_imagem.try_recv() {
             let filtro = if self.pixel_art { TextureOptions::NEAREST } else { TextureOptions::LINEAR };
             
-            // 👇 OTIMIZAÇÃO 4: Reuso de Buffers OpenGL! Paramos de alocar Texturas novas por Frame!
+            // OTIMIZAÇÃO 4: Reuso de Buffers OpenGL em vez de alocar texturas novas por frame
             if let Some(tex) = &mut self.textura {
                 tex.set(img, filtro); 
             } else {
@@ -206,36 +209,99 @@ impl GerenciadorLupa {
         }
     }
 
-    // A partir daqui, as funções `exibir_ui`, `executar_selecao_centro` e `renderizar_janela` continuam
-    // EXATAMENTE iguais ao código anterior (coloque-as aqui embaixo).
+    pub fn exibir_ui(&mut self, ui: &mut Ui, icones: &BancoIcones, mudou: &mut bool) -> bool {
+        if cabecalho_card_com_reset(
+            ui,
+            icones,
+            "Ampliador de Tela",
+            "Restaurar configurações do ampliador de tela",
+        ) {
+            self.ativo = false;
+            self.modo_mouse = true;
+            self.fator_zoom = 3.0;
+            self.tamanho_janela = 300.0;
+            self.pixel_art = false;
+            self.fps_captura = 24;
+            self.area_fixa = None;
+            *mudou = true;
+        }
+        ui.add_space(8.0);
 
-    pub fn exibir_ui(&mut self, ui: &mut Ui) -> bool {
-        ui.heading("Lupa da Tela");
-        ui.separator();
-        
-        ui.checkbox(&mut self.ativo, "Ligar Lupa na Tela");
+        ui.horizontal(|ui| {
+            ui.label("Estado");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(if self.ativo { "Ligado" } else { "Desligado" });
+                ui.scope(|ui| {
+                    ui.visuals_mut().selection.bg_fill = COR_BRANCO;
+                    *mudou |= ui.checkbox(&mut self.ativo, "").changed();
+                });
+            });
+        });
 
         let mut disparar_selecao = false;
 
-        ui.add_enabled_ui(self.ativo, |ui| {
-            ui.add(egui::Slider::new(&mut self.fator_zoom, 1.0..=10.0).text("Zoom (Multiplicador)"));
-            ui.add(egui::Slider::new(&mut self.fps_captura, 5..=60).text("FPS da Lupa (Uso de CPU)"));
-            ui.add_enabled(self.modo_mouse, egui::Slider::new(&mut self.tamanho_janela, 150.0..=800.0).text("Tamanho da Janela (Apenas Modo Mouse)"));
-            ui.checkbox(&mut self.pixel_art, "Modo Pixel Art (Bordas Duras)");
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label("Modo de Rastreamento");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                egui::ComboBox::from_id_salt("cb_lupa_modo")
+                    .selected_text(if self.modo_mouse {
+                        "Seguir Cursor"
+                    } else {
+                        "Região Fixa"
+                    })
+                    .show_ui(ui, |ui| {
+                        *mudou |= ui
+                            .selectable_value(&mut self.modo_mouse, true, "Seguir Cursor")
+                            .changed();
+                        *mudou |= ui
+                            .selectable_value(&mut self.modo_mouse, false, "Região Fixa")
+                            .changed();
+                    });
+            });
+        });
 
-            ui.add_space(8.0);
-            ui.group(|ui| {
-                ui.radio_value(&mut self.modo_mouse, true, "📌 Seguir o Cursor do Mouse");
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.modo_mouse, false, "🎯 Área Fixa");
-                    if !self.modo_mouse {
-                        if ui.button("Definir Alvo").clicked() {
-                            self.selecionando_centro = true;
-                            disparar_selecao = true;
-                        }
+        if !self.modo_mouse {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(if self.area_fixa.is_some() {
+                    "Alvo definido"
+                } else {
+                    "Nenhum alvo definido"
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Definir Região Alvo").clicked() {
+                        self.selecionando_centro = true;
+                        disparar_selecao = true;
                     }
                 });
             });
+        }
+
+        ui.add_space(6.0);
+        ui.label("Fator de Ampliação");
+        *mudou |= slider_com_caixa(ui, &mut self.fator_zoom, 1.0..=10.0, "x", 1);
+
+        ui.add_space(6.0);
+        ui.label("Taxa de Atualização");
+        let mut fps_f32 = self.fps_captura as f32;
+        if slider_com_caixa(ui, &mut fps_f32, 5.0..=60.0, " FPS", 0) {
+            self.fps_captura = fps_f32.round() as u64;
+            *mudou = true;
+        }
+
+        if self.modo_mouse {
+            ui.add_space(6.0);
+            ui.label("Tamanho da Janela");
+            *mudou |= slider_com_caixa(ui, &mut self.tamanho_janela, 150.0..=800.0, " px", 0);
+        }
+
+        ui.add_space(6.0);
+        ui.scope(|ui| {
+            ui.visuals_mut().selection.bg_fill = COR_BRANCO;
+            *mudou |= ui
+                .checkbox(&mut self.pixel_art, "Preservar nitidez (Modo Pixel Art)")
+                .changed();
         });
 
         disparar_selecao

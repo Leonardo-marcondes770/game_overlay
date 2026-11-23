@@ -1,4 +1,3 @@
-// src/leitor.rs
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
@@ -19,10 +18,16 @@ use windows::Graphics::Imaging::BitmapDecoder;
 use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
 
+use egui::{Frame, Margin, RichText};
+use crate::app::icons::BancoIcones;
+use crate::app::theme::{
+    cabecalho_card_com_reset, slider_com_caixa, COR_BRANCO, COR_FUNDO_INPUT,
+};
+
 const TEMPO_MOUSE_PARADO_MS: u64 = 500;
 const TOLERANCIA_MOVIMENTO_MOUSE: i32 = 5;
 
-// 👇 A mensagem agora carrega as configurações de tradução para a thread em background
+// A mensagem agora carrega as configurações de tradução para a thread em background
 pub enum MensagemThread {
     ProcessarRect { rect: Rect, traduzir: bool, idioma_destino: String },
     ForcarFala(String),
@@ -92,7 +97,7 @@ pub struct GerenciadorLeitor {
     pub tts_velocidade: f32,
     pub tts_pitch: f32,
 
-    // 👇 Novas variáveis na interface
+    // Novas variáveis na interface
     pub traduzir: bool,
     pub idioma_destino: String,
 
@@ -131,15 +136,15 @@ impl GerenciadorLeitor {
                             let texto_limpo = texto.trim().to_string();
                             
                             if !texto_limpo.is_empty() {
-                                // 👇 Verifica similaridade no idioma ORIGINAL para não gastar API do Google à toa
+                                // Verifica similaridade no idioma ORIGINAL para não gastar API do Google à toa
                                 if !sao_similares(&texto_limpo, &ultimo_texto_capturado) {
                                     ultimo_texto_capturado = texto_limpo.clone();
                                     
                                     let mut texto_final = texto_limpo;
 
-                                    // 👇 INTERCEPTA E TRADUZ PELA INTERNET (Se habilitado)
+                                    // INTERCEPTA E TRADUZ PELA INTERNET (Se habilitado)
                                     if traduzir {
-                                        if let Some(traduzido) = crate::tradutor::traduzir_texto(&texto_final, "auto", &idioma_destino) {
+                                        if let Some(traduzido) = crate::resources::reader::translator::traduzir_texto(&texto_final, "auto", &idioma_destino) {
                                             texto_final = traduzido;
                                         }
                                     }
@@ -184,7 +189,7 @@ impl GerenciadorLeitor {
             tts_velocidade: 1.0,
             tts_pitch: 1.0,
 
-            // 👇 Inicialização padrão
+            // Inicialização padrão
             traduzir: false,
             idioma_destino: "pt".to_string(),
 
@@ -270,58 +275,127 @@ impl GerenciadorLeitor {
         });
     }
 
-    pub fn exibir_ui(&mut self, ui: &mut Ui, _ctx: &Context) -> bool {
-        ui.heading("On-Screen Reader (OCR)");
-        ui.separator();
-        
-        ui.checkbox(&mut self.ativo, "Ligar Sistema de Leitura de Tela");
+    pub fn exibir_ui(
+        &mut self,
+        ui: &mut Ui,
+        _ctx: &Context,
+        icones: &BancoIcones,
+        mudou: &mut bool,
+    ) -> bool {
+        if cabecalho_card_com_reset(
+            ui,
+            icones,
+            "Leitor de Tela (OCR e Voz)",
+            "Restaurar leitor de tela e síntese de voz",
+        ) {
+            self.ativo = false;
+            self.tts_volume = 1.0;
+            self.tts_velocidade = 1.0;
+            self.tts_pitch = 1.0;
+            self.leitura_periodica = false;
+            self.intervalo_leitura = 3.0;
+            self.leitura_mouse = false;
+            self.largura_area_mouse = 350.0;
+            self.altura_area_mouse = 80.0;
+            self.traduzir = false;
+            self.idioma_destino = "pt".to_string();
+            self.regiao_selecionada = None;
+            self.texto_extraido = String::from("Nenhum texto processado ainda.");
+            self.atualizar_config_tts();
+            *mudou = true;
+        }
+        ui.add_space(8.0);
+
+        ui.horizontal(|ui| {
+            ui.label("Estado");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(if self.ativo { "Ligado" } else { "Desligado" });
+                ui.scope(|ui| {
+                    ui.visuals_mut().selection.bg_fill = COR_BRANCO;
+                    *mudou |= ui.checkbox(&mut self.ativo, "").changed();
+                });
+            });
+        });
+
         let mut disparar_selecao = false;
 
-        ui.add_enabled_ui(self.ativo, |ui| {
-            ui.group(|ui| {
-                ui.label("📌 Leitura de Área Fixa");
-                ui.horizontal(|ui| {
-                    if ui.button("Selecionar Nova Área").clicked() {
-                        self.modo_selecao = true;
-                        self.ponto_inicial = None;
-                        disparar_selecao = true;
-                    }
-                    if ui.button("Limpar Área").clicked() {
-                        self.regiao_selecionada = None;
-                        self.texto_extraido = String::from("Nenhum texto.");
-                    }
-                });
+        ui.add_space(8.0);
+        ui.separator();
+        ui.label(RichText::new("Leitura de Região Fixa").color(Color32::WHITE).strong());
+        ui.add_space(4.0);
 
-                if let Some(rect) = self.regiao_selecionada {
-                    ui.colored_label(Color32::LIGHT_GREEN, format!("Salvo: {}x{}", rect.width() as i32, rect.height() as i32));
-                    ui.checkbox(&mut self.leitura_periodica, "Ler essa área automaticamente");
-                    if self.leitura_periodica {
-                        ui.add(egui::Slider::new(&mut self.intervalo_leitura, 1.0..=15.0)
-                            .text("Segundos entre leituras"));
-                    }
-                }
+        ui.horizontal(|ui| {
+            if ui.button("Selecionar Região").clicked() {
+                self.modo_selecao = true;
+                self.ponto_inicial = None;
+                disparar_selecao = true;
+            }
+            if self.regiao_selecionada.is_some() && ui.button("Limpar Região").clicked() {
+                self.regiao_selecionada = None;
+                self.texto_extraido = String::from("Nenhum texto processado ainda.");
+                *mudou = true;
+            }
+        });
+
+        if let Some(rect) = self.regiao_selecionada {
+            ui.add_space(4.0);
+            ui.colored_label(
+                COR_BRANCO,
+                format!("Região ativa: {}x{} px", rect.width() as i32, rect.height() as i32),
+            );
+            ui.scope(|ui| {
+                ui.visuals_mut().selection.bg_fill = COR_BRANCO;
+                *mudou |= ui
+                    .checkbox(&mut self.leitura_periodica, "Leitura periódica automática")
+                    .changed();
             });
+            if self.leitura_periodica {
+                ui.add_space(4.0);
+                ui.label("Intervalo entre Leituras");
+                *mudou |= slider_com_caixa(ui, &mut self.intervalo_leitura, 1.0..=15.0, " s", 1);
+            }
+        }
 
-            ui.add_space(8.0);
+        ui.add_space(8.0);
+        ui.separator();
+        ui.label(RichText::new("Leitura sob o Cursor").color(Color32::WHITE).strong());
+        ui.add_space(4.0);
 
-            ui.group(|ui| {
-                ui.label("🖱️ Leitura no Cursor (Hover)");
-                ui.checkbox(&mut self.leitura_mouse, "Ler texto ao parar o mouse (0.5s)");
-                if self.leitura_mouse {
-                    ui.add(egui::Slider::new(&mut self.largura_area_mouse, 50.0..=1000.0).text("Largura da Faixa"));
-                    ui.add(egui::Slider::new(&mut self.altura_area_mouse, 30.0..=500.0).text("Altura da Faixa"));
-                }
-            });
+        ui.scope(|ui| {
+            ui.visuals_mut().selection.bg_fill = COR_BRANCO;
+            *mudou |= ui
+                .checkbox(&mut self.leitura_mouse, "Ler texto ao pausar o cursor (0.5s)")
+                .changed();
+        });
 
-            ui.add_space(8.0);
+        if self.leitura_mouse {
+            ui.add_space(4.0);
+            ui.label("Largura da Área de Captura");
+            *mudou |= slider_com_caixa(ui, &mut self.largura_area_mouse, 50.0..=1000.0, " px", 0);
 
-            // 👇 NOVO: Painel de Tradução integrado à UI
-            ui.group(|ui| {
-                ui.label("🌍 Tradução em Tempo Real");
-                ui.checkbox(&mut self.traduzir, "Traduzir texto antes de falar");
-                
-                if self.traduzir {
-                    egui::ComboBox::from_label("Idioma da Voz (Destino)")
+            ui.add_space(4.0);
+            ui.label("Altura da Área de Captura");
+            *mudou |= slider_com_caixa(ui, &mut self.altura_area_mouse, 30.0..=500.0, " px", 0);
+        }
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.label(RichText::new("Tradução Automática").color(Color32::WHITE).strong());
+        ui.add_space(4.0);
+
+        ui.scope(|ui| {
+            ui.visuals_mut().selection.bg_fill = COR_BRANCO;
+            *mudou |= ui
+                .checkbox(&mut self.traduzir, "Traduzir texto capturado antes de narrar")
+                .changed();
+        });
+
+        if self.traduzir {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label("Idioma de Destino");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("cb_leitor_idioma")
                         .selected_text(match self.idioma_destino.as_str() {
                             "pt" => "Português",
                             "en" => "Inglês",
@@ -329,53 +403,89 @@ impl GerenciadorLeitor {
                             _ => "Português",
                         })
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.idioma_destino, "pt".to_string(), "Português");
-                            ui.selectable_value(&mut self.idioma_destino, "en".to_string(), "Inglês");
-                            ui.selectable_value(&mut self.idioma_destino, "es".to_string(), "Espanhol");
+                            *mudou |= ui
+                                .selectable_value(
+                                    &mut self.idioma_destino,
+                                    "pt".to_string(),
+                                    "Português",
+                                )
+                                .changed();
+                            *mudou |= ui
+                                .selectable_value(
+                                    &mut self.idioma_destino,
+                                    "en".to_string(),
+                                    "Inglês",
+                                )
+                                .changed();
+                            *mudou |= ui
+                                .selectable_value(
+                                    &mut self.idioma_destino,
+                                    "es".to_string(),
+                                    "Espanhol",
+                                )
+                                .changed();
                         });
-                }
+                });
+            });
+        }
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.label(RichText::new("Síntese de Voz (TTS)").color(Color32::WHITE).strong());
+        ui.add_space(4.0);
+
+        let mut mudou_voz = false;
+
+        ui.label("Volume da Voz");
+        let mut vol_pct = self.tts_volume * 100.0;
+        if slider_com_caixa(ui, &mut vol_pct, 0.0..=100.0, "%", 0) {
+            self.tts_volume = vol_pct / 100.0;
+            mudou_voz = true;
+        }
+
+        ui.add_space(4.0);
+        ui.label("Velocidade da Fala");
+        mudou_voz |= slider_com_caixa(ui, &mut self.tts_velocidade, 0.5..=2.0, "x", 1);
+
+        ui.add_space(4.0);
+        ui.label("Tom da Voz");
+        mudou_voz |= slider_com_caixa(ui, &mut self.tts_pitch, 0.5..=2.0, "x", 1);
+
+        if mudou_voz {
+            self.atualizar_config_tts();
+            *mudou = true;
+        }
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.label(RichText::new("Último Texto Capturado").color(Color32::WHITE).strong());
+        ui.add_space(4.0);
+
+        Frame::none()
+            .fill(COR_FUNDO_INPUT)
+            .rounding(4.0)
+            .inner_margin(Margin::same(8.0))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(&self.texto_extraido);
             });
 
-            ui.add_space(8.0);
-
-            ui.group(|ui| {
-                ui.label("🔊 Configurações de Voz");
-                let mut mudou_voz = false;
-
-                mudou_voz |= ui.add(egui::Slider::new(&mut self.tts_volume, 0.0..=1.0)
-                    .text("Volume")
-                    .custom_formatter(|v, _| format!("{:.0}%", v * 100.0))).changed();
-
-                mudou_voz |= ui.add(egui::Slider::new(&mut self.tts_velocidade, 0.5..=2.0)
-                    .text("Velocidade da Fala")
-                    .custom_formatter(|v, _| format!("{:.1}x", v))).changed();
-
-                mudou_voz |= ui.add(egui::Slider::new(&mut self.tts_pitch, 0.5..=2.0)
-                    .text("Tom / Frequência")
-                    .custom_formatter(|v, _| format!("{:.1}x", v))).changed();
-
-                if mudou_voz {
-                    self.atualizar_config_tts();
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.button("Reproduzir Novamente").clicked() {
+                let texto = self.texto_extraido.clone();
+                if !texto.is_empty() && texto != "Nenhum texto processado ainda." {
+                    let _ = self.tx.send(MensagemThread::ForcarFala(texto));
                 }
-            });
+            }
 
-            ui.add_space(8.0);
-
-            ui.group(|ui| {
-                ui.label(format!("Último texto processado:\n{}", self.texto_extraido));
-                ui.add_space(6.0);
-                if ui.button("🗣️ Ler Texto Atual Novamente").clicked() {
-                    let texto = self.texto_extraido.clone();
-                    if !texto.is_empty() && texto != "Nenhum texto processado ainda." {
-                        let _ = self.tx.send(MensagemThread::ForcarFala(texto));
-                    }
-                }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.scope(|ui| {
+                    ui.visuals_mut().selection.bg_fill = COR_BRANCO;
+                    ui.checkbox(&mut self.modo_debug, "Diagnóstico OCR");
+                });
             });
         });
-
-        ui.add_space(10.0);
-        ui.separator();
-        ui.checkbox(&mut self.modo_debug, "🛠️ Ativar Visualizador de Debug");
 
         disparar_selecao
     }
@@ -384,9 +494,8 @@ impl GerenciadorLeitor {
         if !self.modo_debug { return; }
 
         let cor_amarela = Color32::YELLOW;
-        let cor_ciano = Color32::from_rgb(0, 255, 255);
 
-        egui::Window::new("🛠️ Status Interno")
+        egui::Window::new("Status Interno")
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
@@ -395,9 +504,9 @@ impl GerenciadorLeitor {
                 ui.horizontal(|ui| {
                     ui.label("Thread OCR:");
                     if ocupado {
-                        ui.colored_label(Color32::RED, "🔴 PROCESSANDO");
+                        ui.colored_label(Color32::RED, "PROCESSANDO");
                     } else {
-                        ui.colored_label(Color32::GREEN, "🟢 LIVRE");
+                        ui.colored_label(Color32::GREEN, "LIVRE");
                     }
                 });
 
@@ -436,8 +545,8 @@ impl GerenciadorLeitor {
         }
 
         if let Some(rect) = self.regiao_selecionada {
-            painter.rect_stroke(rect, 0.0, Stroke::new(2.0, cor_ciano));
-            painter.text(rect.min, Align2::LEFT_BOTTOM, "Fixo (OCR)", FontId::proportional(12.0), cor_ciano);
+            painter.rect_stroke(rect, 0.0, Stroke::new(2.0, COR_BRANCO));
+            painter.text(rect.min, Align2::LEFT_BOTTOM, "Fixo (OCR)", FontId::proportional(12.0), COR_BRANCO);
         }
     }
 

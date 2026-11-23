@@ -1,10 +1,9 @@
-// src/config.rs
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
-use crate::crosshair::GerenciadorMira;
-use crate::filtros::ModoDaltonismo;
-use crate::viewComfort::GerenciadorConforto;
+use crate::resources::crosshair::GerenciadorMira;
+use crate::resources::filters::ModoDaltonismo;
+use crate::resources::view_comfort::GerenciadorConforto;
 
 fn default_true() -> bool {
     true

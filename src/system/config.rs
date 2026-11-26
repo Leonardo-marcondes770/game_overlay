@@ -1,9 +1,17 @@
-use serde::{Deserialize, Serialize};
+//! Global application preferences and persistent profile list storage with atomic writes
+//! and debounced auto-save state tracking.
+
 use std::fs;
 use std::path::PathBuf;
+use std::time::Instant;
+
+use serde::{Deserialize, Serialize};
+
+use crate::app::profile::{ default_cards_ativos, ConfigAjustesImagem, ConfigFiltroDaltonismo, ConfigLeitorTela, ConfigLupa, PerfilJogo, };
 use crate::resources::crosshair::GerenciadorMira;
-use crate::resources::filters::ModoDaltonismo;
+use crate::resources::filters::{self, ModoDaltonismo};
 use crate::resources::view_comfort::GerenciadorConforto;
+use crate::system::hotkeys::ConfigAtalhos;
 
 fn default_true() -> bool {
     true
@@ -11,109 +19,153 @@ fn default_true() -> bool {
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct AppConfig {
-    // Tela e Filtros
-    pub filtro_atual: ModoDaltonismo,
-    pub intensidade: f32,
-    pub brilho: f32,
-    pub contraste: f32,
-    pub saturacao: f32,
+    // Master overlay switch (enabled by default)
+    #[serde(default = "default_true")]
+    pub overlay_ativo: bool,
 
-    // Áudio
-    pub limitador_ligado: bool,
-    pub limite_volume: f32,
-
-    // Leitor de Tela (OCR/TTS)
-    pub leitor_ativo: bool,
-    pub tts_volume: f32,
-    pub tts_velocidade: f32,
-    pub tts_pitch: f32,
-    pub leitura_periodica: bool,
-    pub intervalo_leitura: f32,
-    pub leitura_mouse: bool,
-    pub largura_area_mouse: f32,
-    pub altura_area_mouse: f32,
-
-    // Lupa
-    pub lupa_ativa: bool,
-    pub lupa_modo_mouse: bool,
-    pub lupa_fator_zoom: f32,
-    pub lupa_tamanho_janela: f32,
-    pub lupa_pixel_art: bool,
-
-    // Mira Auxiliar e Conforto Visual (autocontidos nos respectivos módulos)
+    // Built-in screen reader for the overlay's own UI
     #[serde(default)]
-    pub mira: GerenciadorMira,
-    #[serde(default)]
-    pub conforto: GerenciadorConforto,
+    pub leitor_overlay_ativo: bool,
 
-    // Perfis e Interface
-    #[serde(default)]
-    pub perfis_salvos: Vec<crate::app::PerfilJogo>,
-    #[serde(default)]
-    pub perfil_ativo_indice: usize,
+    // Show draggable launcher button when the main window is minimized
     #[serde(default = "default_true")]
     pub mostrar_logo_flutuante: bool,
+
+    // Saved per-game profiles and active profile index
+    #[serde(default)]
+    pub perfis_salvos: Vec<PerfilJogo>,
+    #[serde(default)]
+    pub perfil_ativo_indice: usize,
+
+    // Transient dirty-tracking flags for debounced auto-save
+    #[serde(skip)]
+    pub dirty: bool,
+    #[serde(skip)]
+    pub last_dirty_at: Option<Instant>,
+
+    #[serde(default)]
+    pub atalhos: ConfigAtalhos,
 }
 
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            filtro_atual: ModoDaltonismo::Desativado,
-            intensidade: 1.0,
-            brilho: 0.0,
-            contraste: 1.0,
-            saturacao: 1.0,
-            limitador_ligado: false,
-            limite_volume: 0.5,
-
-            leitor_ativo: false,
-            tts_volume: 1.0,
-            tts_velocidade: 1.0,
-            tts_pitch: 1.0,
-            leitura_periodica: false,
-            intervalo_leitura: 3.0,
-            leitura_mouse: false,
-            largura_area_mouse: 350.0,
-            altura_area_mouse: 80.0,
-
-            lupa_ativa: false,
-            lupa_modo_mouse: true,
-            lupa_fator_zoom: 3.0,
-            lupa_tamanho_janela: 300.0,
-            lupa_pixel_art: false,
-
-            mira: GerenciadorMira::default(),
-            conforto: GerenciadorConforto::default(),
-
+            overlay_ativo: true,
+            leitor_overlay_ativo: false,
+            mostrar_logo_flutuante: true,
+            atalhos: ConfigAtalhos::default(),
             perfis_salvos: Vec::new(),
             perfil_ativo_indice: 0,
-            mostrar_logo_flutuante: true,
+            dirty: false,
+            last_dirty_at: None,
         }
     }
 }
 
+#[derive(Deserialize)]
+struct LegacyConfigCampos {
+    #[serde(flatten)]
+    imagem: ConfigAjustesImagem,
+    #[serde(flatten)]
+    daltonismo: ConfigFiltroDaltonismo,
+    #[serde(flatten)]
+    leitor: ConfigLeitorTela,
+    #[serde(flatten)]
+    lupa: ConfigLupa,
+    #[serde(default)]
+    mira: GerenciadorMira,
+    #[serde(default)]
+    conforto: GerenciadorConforto,
+}
+
 impl AppConfig {
-    fn obter_caminho_arquivo() -> PathBuf {
-        let mut caminho =
+    /// Marks configuration as modified so `GhostOverlayApp::atualizar_tick` persists it
+    /// after a short debounce window.
+    pub fn marcar_sujo(&mut self) {
+        self.dirty = true;
+        self.last_dirty_at = Some(Instant::now());
+    }
+
+    /// Applies active image and colorblindness settings of the active profile
+    /// to the Windows color matrix.
+    pub fn aplicar_filtros_visuais(&self) {
+        if let Some(perfil) = self.perfis_salvos.get(self.perfil_ativo_indice) {
+            perfil.aplicar_filtros_visuais(self.overlay_ativo);
+        } else {
+            filters::atualizar_filtros(ModoDaltonismo::Desativado, 0.0, 1.0, 1.0, 1.0);
+        }
+    }
+
+    fn config_dir_path() -> PathBuf {
+        let mut path =
             PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".to_string()));
-        caminho.push("GhostOverlay");
-        let _ = fs::create_dir_all(&caminho);
-        caminho.push("config.json");
-        caminho
+        path.push("GhostOverlay");
+        let _ = fs::create_dir_all(&path);
+        path
+    }
+
+    fn config_file_path() -> PathBuf {
+        let mut path = Self::config_dir_path();
+        path.push("config.json");
+        path
+    }
+
+    fn config_temp_path() -> PathBuf {
+        let mut path = Self::config_dir_path();
+        path.push("config.json.tmp");
+        path
     }
 
     pub fn carregar() -> Self {
-        if let Ok(json) = fs::read_to_string(Self::obter_caminho_arquivo()) {
-            if let Ok(config) = serde_json::from_str(&json) {
+        if let Ok(json) = fs::read_to_string(Self::config_file_path()) {
+            if let Ok(mut config) = serde_json::from_str::<AppConfig>(&json) {
+                if config.perfis_salvos.is_empty() {
+                    if let Ok(legacy) = serde_json::from_str::<LegacyConfigCampos>(&json) {
+                        let mut perfil_migrado = PerfilJogo {
+                            nome: "Perfil 1".to_string(),
+                            utilizado: true,
+                            cards_ativos: default_cards_ativos(),
+                            imagem: legacy.imagem,
+                            daltonismo: legacy.daltonismo,
+                            leitor: legacy.leitor,
+                            lupa: legacy.lupa,
+                            mira: legacy.mira,
+                            conforto: legacy.conforto,
+                        };
+                        perfil_migrado.sanitizar();
+                        config.perfis_salvos.push(perfil_migrado);
+                        config.perfil_ativo_indice = 0;
+                        config.marcar_sujo();
+                    }
+                } else {
+                    for perfil in &mut config.perfis_salvos {
+                        perfil.sanitizar();
+                    }
+                    config.perfil_ativo_indice = config
+                        .perfil_ativo_indice
+                        .min(config.perfis_salvos.len().saturating_sub(1));
+                }
                 return config;
             }
         }
         Self::default()
     }
 
-    pub fn salvar(&self) {
+    pub fn salvar(&mut self) {
         if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(Self::obter_caminho_arquivo(), json);
+            let tmp_path = Self::config_temp_path();
+            let final_path = Self::config_file_path();
+
+            if fs::write(&tmp_path, &json).is_ok() {
+                if fs::rename(&tmp_path, &final_path).is_err() {
+                    let _ = fs::write(&final_path, &json);
+                    let _ = fs::remove_file(&tmp_path);
+                }
+            } else {
+                let _ = fs::write(&final_path, &json);
+            }
         }
+        self.dirty = false;
+        self.last_dirty_at = None;
     }
 }

@@ -1,14 +1,28 @@
-// src/tradutor.rs
+use std::sync::OnceLock;
+use std::time::Duration;
+
 use reqwest::blocking::Client;
 use serde_json::Value;
 use urlencoding::encode;
+
+fn http_client() -> Option<&'static Client> {
+    static CLIENT: OnceLock<Option<Client>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            Client::builder()
+                .timeout(Duration::from_secs(4))
+                .connect_timeout(Duration::from_secs(2))
+                .build()
+                .ok()
+        })
+        .as_ref()
+}
 
 pub fn traduzir_texto(texto: &str, idioma_origem: &str, idioma_destino: &str) -> Option<String> {
     if texto.trim().is_empty() {
         return None;
     }
 
-    // Monta a URL da API gratuita do Google Translate
     let url = format!(
         "https://translate.googleapis.com/translate_a/single?client=gtx&sl={}&tl={}&dt=t&q={}",
         idioma_origem,
@@ -16,12 +30,9 @@ pub fn traduzir_texto(texto: &str, idioma_origem: &str, idioma_destino: &str) ->
         encode(texto)
     );
 
-    // Envia a requisição bloqueante (seguro fazer isso pois estará na thread de background do leitor)
-    let client = Client::new();
+    let client = http_client()?;
     let resposta = client.get(&url).send().ok()?.json::<Value>().ok()?;
 
-    // O Google retorna um JSON complexo cheio de arrays aninhados.
-    // O formato é algo como: [ [ ["Olá mundo", "Hello world", null, null, 1] ], null, "en", ... ]
     let mut traducao_completa = String::new();
 
     if let Some(linhas) = resposta.get(0).and_then(|v| v.as_array()) {
@@ -34,7 +45,7 @@ pub fn traduzir_texto(texto: &str, idioma_origem: &str, idioma_destino: &str) ->
     }
 
     let traducao_limpa = traducao_completa.trim().to_string();
-    
+
     if traducao_limpa.is_empty() {
         None
     } else {

@@ -1,4 +1,4 @@
-//! Two-column responsive module card grid with drag-and-drop reordering,
+//! Two-column responsive module card grid with drag-and-drop and keyboard reordering,
 //! external bottom drag handles, locked card controls in edit mode, and white
 //! card outlines.
 
@@ -12,10 +12,10 @@ use super::{
     COR_SLOT_DESTINO_FUNDO, COR_TEXTO_SECUNDARIO, COR_TEXTO_SUAVE,
 };
 use crate::app::theme::{
-    frame_card, COR_BRANCO, COR_FUNDO_JANELA, COR_FUNDO_SIDEBAR, COR_PERIGO,
+    enfileirar_fala_ui, frame_card, frame_card_estado, registrar_leitura_ui, COR_BRANCO,
+    COR_FUNDO_JANELA, COR_FUNDO_SIDEBAR, COR_PERIGO,
 };
 use crate::app::{CardFuncao, GhostOverlayApp, Icone};
-use crate::resources::filters;
 
 impl GhostOverlayApp {
     /// Renders the active profile's module grid and applies live filter updates.
@@ -36,17 +36,15 @@ impl GhostOverlayApp {
                 ui.set_width(ui.available_width());
                 ui.label("Nenhum módulo ativo neste perfil.");
                 ui.add_space(6.0);
-                if self
-                    .icones
-                    .botao_icone_texto(
-                        ui,
-                        Icone::Reset,
-                        14.0,
-                        COR_BRANCO,
-                        "Restaurar Módulos Padrão",
-                    )
-                    .clicked()
-                {
+                let restore_resp = self.icones.botao_icone_texto(
+                    ui,
+                    Icone::Reset,
+                    14.0,
+                    COR_BRANCO,
+                    "Restaurar Módulos Padrão",
+                );
+                registrar_leitura_ui(ui, &restore_resp, "Botão Restaurar Módulos Padrão");
+                if restore_resp.clicked() {
                     self.restaurar_ordem_cards_perfil();
                 }
             });
@@ -91,6 +89,7 @@ impl GhostOverlayApp {
                             ctx,
                             card_type,
                             slot_idx,
+                            card_count,
                             &mut video_changed,
                         );
                         slot_rects.push((slot_idx, rect));
@@ -109,6 +108,7 @@ impl GhostOverlayApp {
                             ctx,
                             card_type,
                             slot_idx,
+                            card_count,
                             &mut video_changed,
                         );
                         slot_rects.push((slot_idx, rect));
@@ -125,6 +125,7 @@ impl GhostOverlayApp {
                     ctx,
                     card_type,
                     slot_idx,
+                    card_count,
                     &mut video_changed,
                 );
                 slot_rects.push((slot_idx, rect));
@@ -136,13 +137,7 @@ impl GhostOverlayApp {
         }
 
         if video_changed {
-            filters::atualizar_filtros(
-                self.config.filtro_atual,
-                self.config.brilho,
-                self.config.contraste,
-                self.config.saturacao,
-                self.config.intensidade,
-            );
+            self.config.aplicar_filtros_visuais();
             self.salvar_estado_no_perfil_atual();
         }
     }
@@ -172,7 +167,7 @@ impl GhostOverlayApp {
                     );
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if self
+                        let reset_resp = self
                             .icones
                             .botao_icone_texto(
                                 ui,
@@ -181,9 +176,13 @@ impl GhostOverlayApp {
                                 COR_TEXTO_SUAVE,
                                 "Restaurar Padrão",
                             )
-                            .on_hover_text("Reativa todos os módulos na ordem original")
-                            .clicked()
-                        {
+                            .on_hover_text("Reativa todos os módulos na ordem original");
+                        registrar_leitura_ui(
+                            ui,
+                            &reset_resp,
+                            "Botão Restaurar ordem padrão dos módulos",
+                        );
+                        if reset_resp.clicked() {
                             self.restaurar_ordem_cards_perfil();
                         }
                     });
@@ -191,9 +190,11 @@ impl GhostOverlayApp {
 
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new("Clique e arraste qualquer área de um card para movê-lo.")
-                        .color(COR_TEXTO_SECUNDARIO)
-                        .size(12.5),
+                    RichText::new(
+                        "Arraste um card ou use os botões Mover antes/depois na barra inferior para reordenar.",
+                    )
+                    .color(COR_TEXTO_SECUNDARIO)
+                    .size(12.5),
                 );
 
                 if !available_cards.is_empty() {
@@ -212,7 +213,13 @@ impl GhostOverlayApp {
                             .fill(COR_FUNDO_JANELA)
                             .stroke(Stroke::new(1.0, COR_BORDA_EDICAO));
 
-                            if ui.add(button).clicked() {
+                            let add_resp = ui.add(button);
+                            registrar_leitura_ui(
+                                ui,
+                                &add_resp,
+                                format!("Botão Adicionar módulo oculto {}", card.titulo()),
+                            );
+                            if add_resp.clicked() {
                                 self.adicionar_card_perfil(card);
                             }
                         }
@@ -228,12 +235,13 @@ impl GhostOverlayApp {
         ctx: &Context,
         card_type: CardFuncao,
         slot_idx: usize,
+        total_cards: usize,
         video_changed: &mut bool,
     ) -> Rect {
         if self.editando_cards_perfil && self.card_arrastando == Some(card_type) {
             self.draw_drag_placeholder_slot(ui, card_type)
         } else {
-            self.draw_card_slot(ui, ctx, card_type, slot_idx, video_changed)
+            self.draw_card_slot(ui, ctx, card_type, slot_idx, total_cards, video_changed)
         }
     }
 
@@ -273,16 +281,18 @@ impl GhostOverlayApp {
     /// Draws a single module card. In edit/move mode:
     /// - Wraps the card in a white border and disables internal card controls.
     /// - Places the "Arraste para mover" handle bar outside and below the card.
-    /// - Places the danger-styled delete button to the right of the drag handle bar.
+    /// - Provides keyboard-focusable move up/down buttons alongside the delete button.
     fn draw_card_slot(
         &mut self,
         ui: &mut Ui,
         ctx: &Context,
         card_type: CardFuncao,
         slot_index: usize,
+        total_cards: usize,
         video_changed: &mut bool,
     ) -> Rect {
-        let mut card = frame_card();
+        let mut card =
+            frame_card_estado(self.config.overlay_ativo, self.is_module_active(card_type));
         if self.editando_cards_perfil {
             card = card.stroke(Stroke::new(1.5, Color32::WHITE));
         }
@@ -304,8 +314,6 @@ impl GhostOverlayApp {
 
             let mut drag_handle_rect = Rect::NOTHING;
 
-            // External drag handle bar rendered directly below the card frame,
-            // with the delete button aligned to its right.
             let footer_bar = Frame::none()
                 .fill(COR_ALCA_NORMAL)
                 .rounding(Rounding::same(4.0))
@@ -335,9 +343,9 @@ impl GhostOverlayApp {
                                 .size(12.5),
                         );
 
-                        let delete_btn_width = 28.0;
+                        let actions_width = 96.0;
                         let spacer_width =
-                            (ui.available_width() - delete_btn_width - 4.0).max(4.0);
+                            (ui.available_width() - actions_width - 4.0).max(4.0);
                         let (spacer_rect, _) =
                             ui.allocate_exact_size(Vec2::new(spacer_width, 22.0), Sense::hover());
 
@@ -361,12 +369,70 @@ impl GhostOverlayApp {
                                     .min_size(Vec2::new(26.0, 22.0))
                             };
 
-                            if ui
+                            let del_resp = ui
                                 .add(delete_btn)
-                                .on_hover_text("Ocultar e desativar este módulo neste perfil")
-                                .clicked()
-                            {
+                                .on_hover_text("Ocultar e desativar este módulo neste perfil");
+                            registrar_leitura_ui(
+                                ui,
+                                &del_resp,
+                                format!("Botão Ocultar módulo {}", card_type.titulo()),
+                            );
+                            if del_resp.clicked() {
                                 self.remover_card_perfil(card_type);
+                            }
+
+                            let can_move_down = slot_index + 1 < total_cards;
+                            let down_btn = egui::Button::new(
+                                RichText::new("↓").color(Color32::WHITE).size(12.0),
+                            )
+                            .rounding(Rounding::same(4.0))
+                            .min_size(Vec2::new(26.0, 22.0));
+                            let down_resp = ui
+                                .add_enabled(can_move_down, down_btn)
+                                .on_hover_text("Mover módulo para depois");
+                            registrar_leitura_ui(
+                                ui,
+                                &down_resp,
+                                format!("Botão Mover {} para depois", card_type.titulo()),
+                            );
+                            if down_resp.clicked() && can_move_down {
+                                self.reordenar_card_perfil(card_type, slot_index + 1);
+                                self.salvar_estado_no_perfil_atual();
+                                enfileirar_fala_ui(
+                                    ctx,
+                                    format!(
+                                        "{} movido para posição {}",
+                                        card_type.titulo(),
+                                        slot_index + 2
+                                    ),
+                                );
+                            }
+
+                            let can_move_up = slot_index > 0;
+                            let up_btn = egui::Button::new(
+                                RichText::new("↑").color(Color32::WHITE).size(12.0),
+                            )
+                            .rounding(Rounding::same(4.0))
+                            .min_size(Vec2::new(26.0, 22.0));
+                            let up_resp = ui
+                                .add_enabled(can_move_up, up_btn)
+                                .on_hover_text("Mover módulo para antes");
+                            registrar_leitura_ui(
+                                ui,
+                                &up_resp,
+                                format!("Botão Mover {} para antes", card_type.titulo()),
+                            );
+                            if up_resp.clicked() && can_move_up {
+                                self.reordenar_card_perfil(card_type, slot_index - 1);
+                                self.salvar_estado_no_perfil_atual();
+                                enfileirar_fala_ui(
+                                    ctx,
+                                    format!(
+                                        "{} movido para posição {}",
+                                        card_type.titulo(),
+                                        slot_index
+                                    ),
+                                );
                             }
                         });
                     });

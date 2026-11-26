@@ -1,8 +1,13 @@
-// src/viewComfort.rs
+//! Motion-sickness reduction overlays (peripheral vignette and static screen anchors).
+
 use egui::{Color32, Context, Order, Rect, Stroke, Ui};
 use serde::{Deserialize, Serialize};
+
 use crate::app::icons::BancoIcones;
-use crate::app::theme::{cabecalho_card_com_reset, slider_com_caixa, COR_BRANCO};
+use crate::app::theme::{
+    cabecalho_card_com_toggle, checkbox_acessivel, opcao_selecionavel_acessivel,
+    registrar_leitura_ui, rotulo_controle, secao_avancada_acessivel, slider_com_caixa, COR_BRANCO,
+};
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum TipoAncora {
@@ -17,8 +22,8 @@ impl TipoAncora {
         match self {
             Self::Nenhuma => "Nenhuma",
             Self::PontosLaterais => "Pontos Laterais",
-            Self::CantosCabine => "Moldura de Cantos",
-            Self::LinhaHorizonte => "Linha de Horizonte",
+            Self::CantosCabine => "Cantos da Tela",
+            Self::LinhaHorizonte => "Linha do Horizonte",
         }
     }
 }
@@ -47,7 +52,7 @@ impl Default for GerenciadorConforto {
     }
 }
 
-fn rect_monitor_principal(ctx: &Context) -> Rect {
+fn primary_monitor_rect(ctx: &Context) -> Rect {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     };
@@ -71,91 +76,97 @@ fn rect_monitor_principal(ctx: &Context) -> Rect {
 
 impl GerenciadorConforto {
     pub fn exibir_ui(&mut self, ui: &mut Ui, icones: &BancoIcones) -> bool {
-        let mut mudou = false;
+        let mut changed = false;
 
-        if cabecalho_card_com_reset(
-          ui,
-          icones,
-          "Redução de Cinetose",
-          "Restaurar configurações de conforto visual",
-        ) {
+        let (toggled, reset, expanded) = cabecalho_card_com_toggle(
+            ui,
+            icones,
+            "Conforto Visual",
+            &mut self.ativo,
+            "Restaurar conforto visual",
+        );
+        if reset {
             *self = Self::default();
-            mudou = true;
+        }
+        changed |= toggled || reset;
+        if !expanded {
+            return changed;
         }
         ui.add_space(8.0);
 
         ui.horizontal(|ui| {
-            ui.label("Estado");
+            ui.label("Guias fixas na tela");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(if self.ativo { "Ligado" } else { "Desligado" });
-                ui.scope(|ui| {
-                    ui.visuals_mut().selection.bg_fill = COR_BRANCO;
-                    mudou |= ui.checkbox(&mut self.ativo, "").changed();
-                });
-            });
-        });
-
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label("Âncora Estática");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                egui::ComboBox::from_id_salt("cb_conforto_ancora")
-                    .selected_text(self.tipo_ancora.nome())
+                let selected_name = self.tipo_ancora.nome();
+                let combo_resp = egui::ComboBox::from_id_salt("cb_conforto_ancora")
+                    .selected_text(selected_name)
                     .show_ui(ui, |ui| {
-                        for opcao in [
+                        for option in [
                             TipoAncora::Nenhuma,
                             TipoAncora::PontosLaterais,
                             TipoAncora::CantosCabine,
                             TipoAncora::LinhaHorizonte,
                         ] {
-                            mudou |= ui
-                                .selectable_value(&mut self.tipo_ancora, opcao, opcao.nome())
-                                .changed();
+                            changed |= opcao_selecionavel_acessivel(
+                                ui,
+                                &mut self.tipo_ancora,
+                                option,
+                                option.nome(),
+                            )
+                            .changed();
                         }
                     });
+                registrar_leitura_ui(
+                    ui,
+                    &combo_resp.response,
+                    format!("Guias fixas na tela, {}", selected_name),
+                );
             });
         });
 
-        if self.tipo_ancora != TipoAncora::Nenhuma {
-            ui.add_space(6.0);
-            ui.label("Visibilidade das Âncoras");
-            let mut op_ancora_pct = self.opacidade_ancora * 100.0;
-            if slider_com_caixa(ui, &mut op_ancora_pct, 15.0..=100.0, "%", 0) {
-                self.opacidade_ancora = op_ancora_pct / 100.0;
-                mudou = true;
-            }
-        }
-
-        ui.add_space(8.0);
+        ui.add_space(6.0);
         ui.scope(|ui| {
             ui.visuals_mut().selection.bg_fill = COR_BRANCO;
-            mudou |= ui
-                .checkbox(
-                    &mut self.vinheta_ativa,
-                    "Vinheta periférica (reduzir FOV)",
-                )
-                .changed();
+            changed |=
+                checkbox_acessivel(ui, &mut self.vinheta_ativa, "Escurecer bordas da tela")
+                    .changed();
         });
 
-        if self.vinheta_ativa {
+        if self.tipo_ancora != TipoAncora::Nenhuma || self.vinheta_ativa {
             ui.add_space(6.0);
-            ui.label("Área Livre Central");
-            let mut abertura_pct = self.abertura_vinheta * 100.0;
-            if slider_com_caixa(ui, &mut abertura_pct, 45.0..=88.0, "%", 0) {
-                self.abertura_vinheta = abertura_pct / 100.0;
-                mudou = true;
-            }
+            secao_avancada_acessivel(ui, "adv_conforto", "Opções avançadas", |ui| {
+                if self.tipo_ancora != TipoAncora::Nenhuma {
+                    rotulo_controle(ui, "Visibilidade das guias");
+                    let mut op_ancora_pct = self.opacidade_ancora * 100.0;
+                    if slider_com_caixa(ui, &mut op_ancora_pct, 15.0..=100.0, "%", 0) {
+                        self.opacidade_ancora = op_ancora_pct / 100.0;
+                        changed = true;
+                    }
+                    if self.vinheta_ativa {
+                        ui.add_space(6.0);
+                    }
+                }
 
-            ui.add_space(6.0);
-            ui.label("Intensidade da Borda");
-            let mut op_vinheta_pct = self.opacidade_vinheta * 100.0;
-            if slider_com_caixa(ui, &mut op_vinheta_pct, 15.0..=85.0, "%", 0) {
-                self.opacidade_vinheta = op_vinheta_pct / 100.0;
-                mudou = true;
-            }
+                if self.vinheta_ativa {
+                    rotulo_controle(ui, "Área central livre");
+                    let mut abertura_pct = self.abertura_vinheta * 100.0;
+                    if slider_com_caixa(ui, &mut abertura_pct, 45.0..=88.0, "%", 0) {
+                        self.abertura_vinheta = abertura_pct / 100.0;
+                        changed = true;
+                    }
+
+                    ui.add_space(6.0);
+                    rotulo_controle(ui, "Intensidade das bordas");
+                    let mut op_vinheta_pct = self.opacidade_vinheta * 100.0;
+                    if slider_com_caixa(ui, &mut op_vinheta_pct, 15.0..=85.0, "%", 0) {
+                        self.opacidade_vinheta = op_vinheta_pct / 100.0;
+                        changed = true;
+                    }
+                }
+            });
         }
 
-        mudou
+        changed
     }
 
     pub fn renderizar_overlay(&self, ctx: &Context) {
@@ -163,24 +174,24 @@ impl GerenciadorConforto {
             return;
         }
 
-        let monitor = rect_monitor_principal(ctx);
+        let monitor = primary_monitor_rect(ctx);
         let painter = ctx.layer_painter(egui::LayerId::new(
             Order::Background,
             egui::Id::new("ghost_conforto_cinetose"),
         ));
 
         if self.vinheta_ativa {
-            self.desenhar_vinheta(&painter, monitor);
+            self.draw_vignette(&painter, monitor);
         }
 
         if self.tipo_ancora != TipoAncora::Nenhuma {
-            self.desenhar_ancoras(&painter, monitor);
+            self.draw_anchors(&painter, monitor);
         }
     }
 
-    fn desenhar_vinheta(&self, painter: &egui::Painter, monitor: Rect) {
+    fn draw_vignette(&self, painter: &egui::Painter, monitor: Rect) {
         let alpha = (self.opacidade_vinheta * 255.0).round().clamp(0.0, 230.0) as u8;
-        let cor_sombra = Color32::from_black_alpha(alpha);
+        let shadow_color = Color32::from_black_alpha(alpha);
 
         let inner_size = monitor.size() * self.abertura_vinheta.clamp(0.45, 0.90);
         let inner = Rect::from_center_size(monitor.center(), inner_size);
@@ -188,12 +199,12 @@ impl GerenciadorConforto {
         painter.rect_filled(
             Rect::from_min_max(monitor.min, egui::pos2(monitor.max.x, inner.min.y)),
             0.0,
-            cor_sombra,
+            shadow_color,
         );
         painter.rect_filled(
             Rect::from_min_max(egui::pos2(monitor.min.x, inner.max.y), monitor.max),
             0.0,
-            cor_sombra,
+            shadow_color,
         );
         painter.rect_filled(
             Rect::from_min_max(
@@ -201,7 +212,7 @@ impl GerenciadorConforto {
                 egui::pos2(inner.min.x, inner.max.y),
             ),
             0.0,
-            cor_sombra,
+            shadow_color,
         );
         painter.rect_filled(
             Rect::from_min_max(
@@ -209,81 +220,81 @@ impl GerenciadorConforto {
                 egui::pos2(monitor.max.x, inner.max.y),
             ),
             0.0,
-            cor_sombra,
+            shadow_color,
         );
 
-        for (i, fator) in [0.55_f32, 0.25_f32].iter().enumerate() {
-            let a_suave = (alpha as f32 * fator).round() as u8;
-            let recuo = (i as f32 + 0.5) * 14.0;
+        for (i, factor) in [0.55_f32, 0.25_f32].iter().enumerate() {
+            let soft_alpha = (alpha as f32 * factor).round() as u8;
+            let inset = (i as f32 + 0.5) * 14.0;
             painter.rect_stroke(
-                inner.shrink(recuo),
+                inner.shrink(inset),
                 18.0,
-                Stroke::new(14.0, Color32::from_black_alpha(a_suave)),
+                Stroke::new(14.0, Color32::from_black_alpha(soft_alpha)),
             );
         }
     }
 
-    fn desenhar_ancoras(&self, painter: &egui::Painter, monitor: Rect) {
+    fn draw_anchors(&self, painter: &egui::Painter, monitor: Rect) {
         let alpha = (self.opacidade_ancora * 255.0).round().clamp(20.0, 255.0) as u8;
-        let cor_principal = Color32::from_white_alpha(alpha);
-        let cor_borda = Color32::from_black_alpha(alpha);
+        let fill_color = Color32::from_white_alpha(alpha);
+        let border_color = Color32::from_black_alpha(alpha);
 
         match self.tipo_ancora {
             TipoAncora::Nenhuma => {}
             TipoAncora::PontosLaterais => {
-                let colunas_x = [
+                let columns_x = [
                     monitor.min.x + 36.0,
                     monitor.min.x + 84.0,
                     monitor.max.x - 84.0,
                     monitor.max.x - 36.0,
                 ];
-                let linhas = 5;
-                for &x in &colunas_x {
-                    for i in 1..=linhas {
-                        let t = i as f32 / (linhas + 1) as f32;
+                let rows = 5;
+                for &x in &columns_x {
+                    for i in 1..=rows {
+                        let t = i as f32 / (rows + 1) as f32;
                         let y = monitor.min.y + monitor.height() * t;
                         let pos = egui::pos2(x, y);
-                        painter.circle_filled(pos, 5.0, cor_borda);
-                        painter.circle_filled(pos, 3.2, cor_principal);
+                        painter.circle_filled(pos, 5.0, border_color);
+                        painter.circle_filled(pos, 3.2, fill_color);
                     }
                 }
             }
             TipoAncora::CantosCabine => {
-                let m = 28.0;
-                let comp = 64.0;
-                let cantos = [
-                    (egui::pos2(monitor.min.x + m, monitor.min.y + m), 1.0, 1.0),
-                    (egui::pos2(monitor.max.x - m, monitor.min.y + m), -1.0, 1.0),
-                    (egui::pos2(monitor.min.x + m, monitor.max.y - m), 1.0, -1.0),
-                    (egui::pos2(monitor.max.x - m, monitor.max.y - m), -1.0, -1.0),
+                let margin = 28.0;
+                let length = 64.0;
+                let corners = [
+                    (egui::pos2(monitor.min.x + margin, monitor.min.y + margin), 1.0, 1.0),
+                    (egui::pos2(monitor.max.x - margin, monitor.min.y + margin), -1.0, 1.0),
+                    (egui::pos2(monitor.min.x + margin, monitor.max.y - margin), 1.0, -1.0),
+                    (egui::pos2(monitor.max.x - margin, monitor.max.y - margin), -1.0, -1.0),
                 ];
 
-                for (p, sx, sy) in cantos {
-                    let h = egui::pos2(p.x + comp * sx, p.y);
-                    let v = egui::pos2(p.x, p.y + comp * sy);
-                    painter.line_segment([p, h], Stroke::new(5.0, cor_borda));
-                    painter.line_segment([p, v], Stroke::new(5.0, cor_borda));
-                    painter.line_segment([p, h], Stroke::new(2.5, cor_principal));
-                    painter.line_segment([p, v], Stroke::new(2.5, cor_principal));
+                for (p, sx, sy) in corners {
+                    let h = egui::pos2(p.x + length * sx, p.y);
+                    let v = egui::pos2(p.x, p.y + length * sy);
+                    painter.line_segment([p, h], Stroke::new(5.0, border_color));
+                    painter.line_segment([p, v], Stroke::new(5.0, border_color));
+                    painter.line_segment([p, h], Stroke::new(2.5, fill_color));
+                    painter.line_segment([p, v], Stroke::new(2.5, fill_color));
                 }
             }
             TipoAncora::LinhaHorizonte => {
                 let y = monitor.center().y;
-                let margem = 24.0;
-                let largura_traco = 72.0;
+                let margin = 24.0;
+                let dash_width = 72.0;
 
-                let esq = [
-                    egui::pos2(monitor.min.x + margem, y),
-                    egui::pos2(monitor.min.x + margem + largura_traco, y),
+                let left = [
+                    egui::pos2(monitor.min.x + margin, y),
+                    egui::pos2(monitor.min.x + margin + dash_width, y),
                 ];
-                let dir = [
-                    egui::pos2(monitor.max.x - margem - largura_traco, y),
-                    egui::pos2(monitor.max.x - margem, y),
+                let right = [
+                    egui::pos2(monitor.max.x - margin - dash_width, y),
+                    egui::pos2(monitor.max.x - margin, y),
                 ];
 
-                for seg in [esq, dir] {
-                    painter.line_segment(seg, Stroke::new(4.5, cor_borda));
-                    painter.line_segment(seg, Stroke::new(2.0, cor_principal));
+                for seg in [left, right] {
+                    painter.line_segment(seg, Stroke::new(4.5, border_color));
+                    painter.line_segment(seg, Stroke::new(2.0, fill_color));
                 }
             }
         }

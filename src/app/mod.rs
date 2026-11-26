@@ -1,4 +1,5 @@
-//! Core application state, lifecycle orchestration, and vector asset loading for GhostOverlay.
+//! Core application state, lifecycle orchestration, keyboard shortcuts, and vector asset
+//! loading for GhostOverlay.
 
 pub mod icons;
 pub mod profile;
@@ -6,15 +7,17 @@ pub mod theme;
 mod profile_management;
 mod ui;
 
-use egui::{Context, Pos2, TextureHandle};
+use egui::{Context, Key, Pos2, TextureHandle};
 
-use crate::resources::audio::GerenciadorAudio;
 use crate::resources::crosshair::GerenciadorMira;
 use crate::resources::filters::ModoDaltonismo;
 use crate::resources::magnifying_glass::GerenciadorLupa;
 use crate::resources::reader::reader::GerenciadorLeitor;
 use crate::resources::view_comfort::GerenciadorConforto;
 use crate::system::config::AppConfig;
+use crate::system::hotkeys::{
+    capturar_combinacao_egui, AcaoAtalho, ResultadoCapturaAtalho,
+};
 
 pub use icons::{BancoIcones, Icone};
 pub use profile::{CardFuncao, PerfilJogo};
@@ -28,16 +31,14 @@ pub enum MenuTab {
     Settings,
 }
 
-/// Rasterizes the vector SVG logo at high resolution (`512x512`) so it remains
-/// sharp across high-DPI displays in both the floating launcher and the sidebar.
-/// Note: `assets/logo_white.svg` must contain true vector paths (`<path>`) rather than
-/// an embedded low-resolution bitmap (`<image>`).
+/// Rasterizes the vector SVG logo at `160x160` (`2x` supersampled for the `80px`
+/// sidebar header) with standard linear filtering so edges remain sharp.
 fn load_logo_texture(ctx: &Context) -> Option<TextureHandle> {
     let svg_bytes = include_bytes!("../../assets/logo_white.svg");
     let options = resvg::usvg::Options::default();
     let tree = resvg::usvg::Tree::from_data(svg_bytes, &options).ok()?;
 
-    let target_dimension = 512.0_f32;
+    let target_dimension = 160.0_f32;
     let tree_size = tree.size();
     if tree_size.width() <= 0.0 || tree_size.height() <= 0.0 {
         return None;
@@ -70,7 +71,6 @@ pub struct GhostOverlayApp {
     pub config: AppConfig,
     pub lupa: GerenciadorLupa,
     pub leitor: GerenciadorLeitor,
-    pub audio: GerenciadorAudio,
     pub mira: GerenciadorMira,
     pub conforto: GerenciadorConforto,
     pub icones: BancoIcones,
@@ -87,6 +87,8 @@ pub struct GhostOverlayApp {
     pub card_arrastando: Option<CardFuncao>,
     pub card_destino_preview: Option<usize>,
     pub card_arrastando_altura: f32,
+    pub capturando_atalho: Option<AcaoAtalho>,
+    pub erros_registro_atalhos: [Option<String>; 4],
 }
 
 impl GhostOverlayApp {
@@ -99,14 +101,13 @@ impl GhostOverlayApp {
         let logo_texture = load_logo_texture(ctx);
         let icones = BancoIcones::carregar(ctx);
         let mut config = AppConfig::carregar();
-        let default_config = AppConfig::default();
 
         let mut profiles = if config.perfis_salvos.is_empty() {
             vec![
-                PerfilJogo::from_config("Perfil 1".to_string(), true, &config),
-                PerfilJogo::from_config("Perfil 2".to_string(), false, &default_config),
-                PerfilJogo::from_config("Perfil 3".to_string(), false, &default_config),
-                PerfilJogo::from_config("Perfil 4".to_string(), false, &default_config),
+                PerfilJogo::novo_padrao("Perfil 1".to_string(), true),
+                PerfilJogo::novo_padrao("Perfil 2".to_string(), false),
+                PerfilJogo::novo_padrao("Perfil 3".to_string(), false),
+                PerfilJogo::novo_padrao("Perfil 4".to_string(), false),
             ]
         } else {
             config.perfis_salvos.clone()
@@ -117,15 +118,16 @@ impl GhostOverlayApp {
             .min(profiles.len().saturating_sub(1));
         profiles[active_profile_idx].utilizado = true;
 
-        let mut audio = GerenciadorAudio::new();
+        config.perfis_salvos = profiles.clone();
+        config.perfil_ativo_indice = active_profile_idx;
+
         let mut leitor = GerenciadorLeitor::new(ctx.clone());
         let mut lupa = GerenciadorLupa::new(ctx.clone());
         let mut mira = GerenciadorMira::default();
         let mut conforto = GerenciadorConforto::default();
 
         profiles[active_profile_idx].aplicar_ao_sistema(
-            &mut config,
-            &mut audio,
+            config.overlay_ativo,
             &mut leitor,
             &mut lupa,
             &mut mira,
@@ -136,7 +138,6 @@ impl GhostOverlayApp {
             config,
             lupa,
             leitor,
-            audio,
             mira,
             conforto,
             icones,
@@ -153,23 +154,75 @@ impl GhostOverlayApp {
             card_arrastando: None,
             card_destino_preview: None,
             card_arrastando_altura: 150.0,
+            capturando_atalho: None,
+            erros_registro_atalhos: [None, None, None, None],
         }
     }
 
     /// Toggles visibility of the interactive configuration window and cancels
-    /// any active screen-region selection modes when hiding.
+    /// any active screen-region selection or keybind capture modes when hiding.
     pub fn alternar_menu(&mut self) {
         self.modo_menu_interativo = !self.modo_menu_interativo;
         if !self.modo_menu_interativo {
             self.leitor.modo_selecao = false;
             self.lupa.selecionando_centro = false;
+            self.capturando_atalho = None;
+        } else if self.config.leitor_overlay_ativo {
+            self.leitor
+                .falar_interface("Menu do GhostOverlay aberto. Use Tab para navegar.");
+        }
+    }
+
+    /// Toggles the master overlay switch globally and announces the new state
+    /// when the built-in UI screen reader is enabled.
+    pub fn alternar_overlay_global(&mut self) {
+        self.toggle_all_modules();
+        if self.config.leitor_overlay_ativo {
+            let msg = if self.config.overlay_ativo {
+                "Overlay ativado."
+            } else {
+                "Overlay desativado."
+            };
+            self.leitor.falar_interface(msg);
+        }
+    }
+
+    /// Cycles to the previous saved profile globally (up).
+    pub fn voltar_perfil_anterior(&mut self) {
+        if self.perfis.len() <= 1 {
+            return;
+        }
+        let anterior = if self.perfil_atual == 0 {
+            self.perfis.len() - 1
+        } else {
+            self.perfil_atual - 1
+        };
+        self.trocar_perfil(anterior);
+        if self.config.leitor_overlay_ativo {
+            let nome = self.perfis[anterior].nome.clone();
+            self.leitor
+                .falar_interface(&format!("Perfil {} selecionado.", nome));
+        }
+    }
+
+    /// Cycles to the next saved profile globally (down).
+    pub fn avancar_proximo_perfil(&mut self) {
+        if self.perfis.len() <= 1 {
+            return;
+        }
+        let proximo = (self.perfil_atual + 1) % self.perfis.len();
+        self.trocar_perfil(proximo);
+        if self.config.leitor_overlay_ativo {
+            let nome = self.perfis[proximo].nome.clone();
+            self.leitor
+                .falar_interface(&format!("Perfil {} selecionado.", nome));
         }
     }
 
     /// Returns `true` when pointer events should be captured by the overlay
     /// instead of passing through to the underlying game window.
     pub fn deve_interceptar_mouse(&self, ctx: &Context) -> bool {
-        if self.leitor.modo_selecao || self.lupa.selecionando_centro {
+        if self.config.overlay_ativo && (self.leitor.modo_selecao || self.lupa.selecionando_centro) {
             return true;
         }
         if self.modo_menu_interativo || self.config.mostrar_logo_flutuante {
@@ -184,18 +237,220 @@ impl GhostOverlayApp {
         self.card_destino_preview = None;
     }
 
-    /// Advances background polling ticks for OCR screen reading and magnification.
+    /// Imports a validated profile, deduplicates its name if needed, activates it,
+    /// and persists the updated profile list to disk. Returns the final profile name.
+    pub(crate) fn importar_perfil(&mut self, mut perfil: PerfilJogo) -> String {
+        self.salvar_estado_no_perfil_atual();
+
+        let base_nome = perfil.nome.trim().to_string();
+        let mut nome_final = base_nome.clone();
+        let mut contador = 2usize;
+
+        while self
+            .perfis
+            .iter()
+            .any(|p| p.nome.eq_ignore_ascii_case(&nome_final))
+        {
+            if contador == 2 {
+                nome_final = format!("{} (Importado)", base_nome);
+            } else {
+                nome_final = format!("{} (Importado {})", base_nome, contador);
+            }
+            contador += 1;
+        }
+
+        perfil.nome = nome_final.clone();
+        perfil.utilizado = true;
+
+        self.perfis.push(perfil);
+        let novo_idx = self.perfis.len() - 1;
+        self.trocar_perfil(novo_idx);
+        self.config.salvar();
+
+        nome_final
+    }
+
+    /// Advances debounced auto-save and background polling ticks for OCR screen reading
+    /// and magnification while the master overlay switch is active.
     pub fn atualizar_tick(&mut self, ctx: &Context) {
-        self.leitor.atualizar_tick(ctx);
-        self.lupa.atualizar_tick(ctx);
+        self.processar_auto_save(ctx);
+
+        if self.config.overlay_ativo {
+            self.leitor.atualizar_tick(ctx);
+            self.lupa.atualizar_tick(ctx);
+        }
+    }
+
+    fn processar_auto_save(&mut self, ctx: &Context) {
+        if !self.config.dirty {
+            return;
+        }
+        let debounce = std::time::Duration::from_secs(1);
+        if let Some(since) = self.config.last_dirty_at {
+            let elapsed = since.elapsed();
+            if elapsed >= debounce {
+                self.salvar_estado_no_perfil_atual();
+                self.config.salvar();
+            } else {
+                ctx.request_repaint_after(debounce - elapsed);
+            }
+        }
+    }
+
+    /// Processes keybind recording and internal keyboard shortcuts for overlay
+    /// navigation, tab switching, profile selection, and toggling the UI screen reader.
+    fn processar_atalhos_teclado(&mut self, ctx: &Context) {
+        if let Some(acao_alvo) = self.capturando_atalho {
+            if let Some(resultado) = capturar_combinacao_egui(ctx) {
+                match resultado {
+                    ResultadoCapturaAtalho::Cancelado => {
+                        self.capturando_atalho = None;
+                        if self.config.leitor_overlay_ativo {
+                            self.leitor
+                                .falar_interface("Alteração de atalho cancelada.");
+                        }
+                    }
+                    ResultadoCapturaAtalho::Capturado(novo_atalho) => {
+                        *self.config.atalhos.obter_mut(acao_alvo) = novo_atalho;
+                        self.config.marcar_sujo();
+                        self.capturando_atalho = None;
+                        if self.config.leitor_overlay_ativo {
+                            self.leitor.falar_interface(&format!(
+                                "Atalho {} definido para {}.",
+                                acao_alvo.titulo(),
+                                novo_atalho.descricao_falada()
+                            ));
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        let ctrl = ctx.input(|i| i.modifiers.ctrl);
+        let wants_text = ctx.wants_keyboard_input();
+
+        // Ctrl + L toggles the built-in overlay UI reader anywhere.
+        if ctrl && ctx.input(|i| i.key_pressed(Key::L)) {
+            self.config.leitor_overlay_ativo = !self.config.leitor_overlay_ativo;
+            self.config.marcar_sujo();
+            if self.config.leitor_overlay_ativo {
+                self.leitor
+                    .falar_interface("Leitor da interface do overlay ativado. Use Tab para navegar.");
+            } else {
+                self.leitor.parar_leitura();
+            }
+            return;
+        }
+
+        if !self.modo_menu_interativo {
+            return;
+        }
+
+        // Ctrl + ArrowUp / ArrowDown cycles profiles inside the menu.
+        if ctrl && !wants_text && ctx.input(|i| i.key_pressed(Key::ArrowUp)) {
+            self.aba_atual = MenuTab::Profiles;
+            self.voltar_perfil_anterior();
+            return;
+        }
+        if ctrl && !wants_text && ctx.input(|i| i.key_pressed(Key::ArrowDown)) {
+            self.aba_atual = MenuTab::Profiles;
+            self.avancar_proximo_perfil();
+            return;
+        }
+
+        // Ctrl + P / G / K switch main tabs.
+        if ctrl && ctx.input(|i| i.key_pressed(Key::P)) {
+            self.aba_atual = MenuTab::Profiles;
+            self.editando_nome_perfil = false;
+            self.editando_cards_perfil = false;
+            self.limpar_estado_arraste();
+            if self.config.leitor_overlay_ativo {
+                self.leitor.falar_interface("Aba Perfis");
+            }
+            return;
+        }
+        if ctrl && ctx.input(|i| i.key_pressed(Key::G)) {
+            self.aba_atual = MenuTab::Guide;
+            self.editando_nome_perfil = false;
+            self.editando_cards_perfil = false;
+            self.limpar_estado_arraste();
+            if self.config.leitor_overlay_ativo {
+                self.leitor.falar_interface("Aba Guia");
+            }
+            return;
+        }
+        if ctrl && ctx.input(|i| i.key_pressed(Key::K)) {
+            self.aba_atual = MenuTab::Settings;
+            self.editando_nome_perfil = false;
+            self.editando_cards_perfil = false;
+            self.limpar_estado_arraste();
+            if self.config.leitor_overlay_ativo {
+                self.leitor.falar_interface("Aba Configurações");
+            }
+            return;
+        }
+
+        // Ctrl + 1..=9 switches directly to profiles 1..9.
+        if ctrl {
+            let num_keys = [
+                Key::Num1,
+                Key::Num2,
+                Key::Num3,
+                Key::Num4,
+                Key::Num5,
+                Key::Num6,
+                Key::Num7,
+                Key::Num8,
+                Key::Num9,
+            ];
+            for (idx, key) in num_keys.iter().enumerate() {
+                if ctx.input(|i| i.key_pressed(*key)) && idx < self.perfis.len() {
+                    self.aba_atual = MenuTab::Profiles;
+                    self.trocar_perfil(idx);
+                    if self.config.leitor_overlay_ativo {
+                        let nome = self.perfis[idx].nome.clone();
+                        self.leitor
+                            .falar_interface(&format!("Perfil {} selecionado", nome));
+                    }
+                    return;
+                }
+            }
+        }
+
+        // Escape exits card edit mode or minimizes the menu when no text input is active.
+        if !wants_text && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            if self.confirmando_exclusao_perfil {
+                self.confirmando_exclusao_perfil = false;
+            } else if self.editando_cards_perfil {
+                self.editando_cards_perfil = false;
+                self.limpar_estado_arraste();
+                if self.config.leitor_overlay_ativo {
+                    self.leitor
+                        .falar_interface("Organização dos módulos concluída");
+                }
+            } else {
+                self.modo_menu_interativo = false;
+                if self.config.leitor_overlay_ativo {
+                    self.leitor.falar_interface("Menu minimizado");
+                }
+            }
+        }
     }
 
     /// Renders the active UI state (main window, region selector, or floating logo)
-    /// along with all enabled real-time accessibility overlays.
+    /// along with all enabled real-time accessibility overlays when `overlay_ativo` is true.
     pub fn renderizar_ui(&mut self, ctx: &Context) {
+        self.processar_atalhos_teclado(ctx);
+
+        theme::definir_estado_master_ui(ctx, self.config.overlay_ativo);
+        theme::definir_estado_leitor_ui(ctx, self.config.leitor_overlay_ativo);
+
         if self.modo_menu_interativo {
             self.render_main_window(ctx);
-        } else if self.leitor.modo_selecao || self.lupa.selecionando_centro {
+        } else if self.config.overlay_ativo
+            && (self.leitor.modo_selecao || self.lupa.selecionando_centro)
+        {
             self.leitor.executar_selecao_invisivel(ctx);
             self.lupa.executar_selecao_centro(ctx);
 
@@ -206,38 +461,24 @@ impl GhostOverlayApp {
             self.render_floating_logo(ctx);
         }
 
-        self.conforto.renderizar_overlay(ctx);
-        self.mira.renderizar_overlay(ctx);
-        self.leitor.renderizar_overlay_debug(ctx);
-        self.lupa.renderizar_janela(ctx);
+        if self.config.overlay_ativo {
+            self.conforto.renderizar_overlay(ctx);
+            self.mira.renderizar_overlay(ctx);
+            self.leitor.renderizar_visualizador(ctx);
+            self.lupa.renderizar_janela(ctx);
+        }
+
+        if self.config.leitor_overlay_ativo {
+            if let Some(texto_ui) = theme::consumir_fala_ui(ctx) {
+                self.leitor.falar_interface(&texto_ui);
+            }
+        }
     }
 
     /// Persists active profile settings to disk and resets system-wide color
-    /// and audio effects before application shutdown.
+    /// effects before application shutdown.
     pub fn salvar_e_fechar(&mut self) {
         self.salvar_estado_no_perfil_atual();
-        self.config.perfis_salvos = self.perfis.clone();
-        self.config.perfil_ativo_indice = self.perfil_atual;
-
-        self.config.leitor_ativo = self.leitor.ativo;
-        self.config.tts_volume = self.leitor.tts_volume;
-        self.config.tts_velocidade = self.leitor.tts_velocidade;
-        self.config.tts_pitch = self.leitor.tts_pitch;
-        self.config.leitura_periodica = self.leitor.leitura_periodica;
-        self.config.intervalo_leitura = self.leitor.intervalo_leitura;
-        self.config.leitura_mouse = self.leitor.leitura_mouse;
-        self.config.largura_area_mouse = self.leitor.largura_area_mouse;
-        self.config.altura_area_mouse = self.leitor.altura_area_mouse;
-
-        self.config.lupa_ativa = self.lupa.ativo;
-        self.config.lupa_modo_mouse = self.lupa.modo_mouse;
-        self.config.lupa_fator_zoom = self.lupa.fator_zoom;
-        self.config.lupa_tamanho_janela = self.lupa.tamanho_janela;
-        self.config.lupa_pixel_art = self.lupa.pixel_art;
-
-        self.config.mira = self.mira.clone();
-        self.config.conforto = self.conforto.clone();
-
         self.config.salvar();
 
         crate::resources::filters::atualizar_filtros(
@@ -247,6 +488,5 @@ impl GhostOverlayApp {
             1.0,
             1.0,
         );
-        self.audio.set_ativo(false);
     }
 }

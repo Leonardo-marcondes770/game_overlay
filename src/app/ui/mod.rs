@@ -3,12 +3,13 @@ mod cards_grid;
 mod navigation;
 
 use egui::{
-    Align2, Color32, Context, CursorIcon, Frame, Id, Margin, Order, Pos2, Rect, RichText,
+    Align2, Color32, Context, CursorIcon, Frame, Id, Key, Margin, Order, Pos2, Rect, RichText,
     Rounding, Sense, Stroke, Vec2,
 };
 
 use crate::app::theme::{
-    frame_janela, COR_BRANCO, COR_DESTAQUE_AZUL, COR_FUNDO_SIDEBAR, COR_PERIGO,
+    enfileirar_fala_ui, frame_janela, registrar_leitura_ui, COR_BRANCO, COR_CIANO,
+    COR_DESTAQUE_AZUL, COR_FUNDO_SIDEBAR, COR_PERIGO,
 };
 use crate::app::GhostOverlayApp;
 
@@ -49,7 +50,7 @@ fn primary_monitor_rect(ctx: &Context) -> Rect {
 }
 
 impl GhostOverlayApp {
-    /// Renders the draggable circular launcher button when the main menu is minimized.
+    /// Renders the draggable, keyboard-accessible circular launcher button when minimized.
     pub(in crate::app) fn render_floating_logo(&mut self, ctx: &Context) {
         let monitor = primary_monitor_rect(ctx);
         let diameter = 54.0;
@@ -74,7 +75,33 @@ impl GhostOverlayApp {
                     self.pos_logo_flutuante = Some(position);
                 }
 
-                let border_color = if response.hovered() || response.dragged() {
+                // Allow moving the floating logo with arrow keys when focused.
+                if response.has_focus() {
+                    let step = 16.0;
+                    let mut delta = Vec2::ZERO;
+                    if ctx.input(|i| i.key_pressed(Key::ArrowLeft)) {
+                        delta.x -= step;
+                    }
+                    if ctx.input(|i| i.key_pressed(Key::ArrowRight)) {
+                        delta.x += step;
+                    }
+                    if ctx.input(|i| i.key_pressed(Key::ArrowUp)) {
+                        delta.y -= step;
+                    }
+                    if ctx.input(|i| i.key_pressed(Key::ArrowDown)) {
+                        delta.y += step;
+                    }
+                    if delta != Vec2::ZERO {
+                        position += delta;
+                        position.x = position.x.clamp(monitor.min.x, monitor.max.x - diameter);
+                        position.y = position.y.clamp(monitor.min.y, monitor.max.y - diameter);
+                        self.pos_logo_flutuante = Some(position);
+                    }
+                }
+
+                let border_color = if response.has_focus() {
+                    COR_CIANO
+                } else if response.hovered() || response.dragged() {
                     COR_DESTAQUE_AZUL
                 } else {
                     COR_BRANCO
@@ -106,10 +133,20 @@ impl GhostOverlayApp {
 
                 if response.secondary_clicked() {
                     self.config.mostrar_logo_flutuante = false;
+                    self.config.marcar_sujo();
                 }
 
-                response.on_hover_text(
-                    "GhostOverlay\n- Clique esquerdo: Abrir menu\n- Arraste: Mover logo\n- Clique direito: Esconder logo",
+                let response = response.on_hover_text(
+                    "GhostOverlay\n- Clique esquerdo ou Enter: Abrir menu\n- Arraste ou setas: Mover logo\n- Clique direito: Esconder logo",
+                );
+                let atalho_menu = self.config.atalhos.abrir_fechar_overlay.descricao_falada();
+                registrar_leitura_ui(
+                    ui,
+                    &response,
+                    format!(
+                        "Botão flutuante GhostOverlay. Pressione Enter ou {} para abrir o menu.",
+                        atalho_menu
+                    ),
                 );
             });
     }
@@ -205,7 +242,7 @@ impl GhostOverlayApp {
         main_window_rect: Option<Rect>,
         screen_center: Pos2,
     ) {
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.confirmando_exclusao_perfil = false;
             return;
         }
@@ -263,7 +300,13 @@ impl GhostOverlayApp {
                     .fill(COR_PERIGO)
                     .min_size(Vec2::new(105.0, 32.0));
 
-                    if ui.add(delete_button).clicked() {
+                    let del_resp = ui.add(delete_button);
+                    registrar_leitura_ui(
+                        ui,
+                        &del_resp,
+                        format!("Botão confirmar exclusão do perfil {}", profile_name),
+                    );
+                    if del_resp.clicked() {
                         self.excluir_perfil_atual();
                     }
 
@@ -275,7 +318,19 @@ impl GhostOverlayApp {
                     .fill(COR_DESTAQUE_AZUL)
                     .min_size(Vec2::new(105.0, 32.0));
 
-                    if ui.add(cancel_button).clicked() {
+                    let cancel_resp = ui.add(cancel_button);
+                    if !del_resp.has_focus() && !cancel_resp.has_focus() {
+                        cancel_resp.request_focus();
+                        enfileirar_fala_ui(
+                            ctx,
+                            format!(
+                                "Confirmar exclusão do perfil {}. Botão Cancelar focado.",
+                                profile_name
+                            ),
+                        );
+                    }
+                    registrar_leitura_ui(ui, &cancel_resp, "Botão Cancelar exclusão");
+                    if cancel_resp.clicked() {
                         self.confirmando_exclusao_perfil = false;
                     }
                 });

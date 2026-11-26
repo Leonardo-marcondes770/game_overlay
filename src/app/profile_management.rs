@@ -1,19 +1,87 @@
-// src/app/gestao_perfis.rs
+//! Profile switching, module toggling (individual and master switch), and card ordering.
+
 use crate::app::{profile, CardFuncao, GhostOverlayApp, PerfilJogo};
-use crate::system::config::AppConfig;
-use crate::resources::filters::{self, ModoDaltonismo};
 
 impl GhostOverlayApp {
+    /// Returns whether a given module card has its individual switch turned on.
+    pub(crate) fn is_module_active(&self, card: CardFuncao) -> bool {
+        let perfil = &self.perfis[self.perfil_atual];
+        match card {
+            CardFuncao::AjustesImagem => perfil.imagem.imagem_ativa,
+            CardFuncao::FiltroDaltonismo => perfil.daltonismo.filtro_ativo,
+            CardFuncao::MiraAuxiliar => self.mira.ativo,
+            CardFuncao::Lupa => self.lupa.ativo,
+            CardFuncao::LeitorFixo => self.leitor.ativo_fixo,
+            CardFuncao::LeitorMouse => self.leitor.ativo_mouse,
+            CardFuncao::ConfortoVisual => self.conforto.ativo,
+        }
+    }
+
+    /// Sets the active flag of a single module without altering its internal parameters.
+    fn set_module_active(&mut self, card: CardFuncao, active: bool) {
+        match card {
+            CardFuncao::AjustesImagem => {
+                self.perfis[self.perfil_atual].imagem.imagem_ativa = active;
+                self.aplicar_filtros_visuais();
+            }
+            CardFuncao::FiltroDaltonismo => {
+                self.perfis[self.perfil_atual].daltonismo.filtro_ativo = active;
+                self.aplicar_filtros_visuais();
+            }
+            CardFuncao::MiraAuxiliar => self.mira.ativo = active,
+            CardFuncao::Lupa => self.lupa.ativo = active,
+            CardFuncao::LeitorFixo => {
+                self.leitor.ativo_fixo = active;
+                if !active {
+                    self.leitor.parar_leitura();
+                }
+            }
+            CardFuncao::LeitorMouse => {
+                self.leitor.ativo_mouse = active;
+                if !active {
+                    self.leitor.parar_leitura();
+                }
+            }
+            CardFuncao::ConfortoVisual => self.conforto.ativo = active,
+        }
+        self.config.marcar_sujo();
+    }
+
+    /// Applies the active profile's visual adjustments and colorblindness filters.
+    pub(crate) fn aplicar_filtros_visuais(&self) {
+        self.perfis[self.perfil_atual].aplicar_filtros_visuais(self.config.overlay_ativo);
+    }
+
+    /// Master switch: pauses or resumes all enabled modules without turning off
+    /// their individual switches so active modules remain visible (greyed out).
+    pub(crate) fn toggle_all_modules(&mut self) {
+        self.config.overlay_ativo = !self.config.overlay_ativo;
+        self.sincronizar_estado_overlay();
+        self.config.marcar_sujo();
+    }
+
+    /// Applies or pauses real-time subsystems according to `config.overlay_ativo`.
+    pub(crate) fn sincronizar_estado_overlay(&mut self) {
+        let perfil = &self.perfis[self.perfil_atual];
+        perfil.aplicar_filtros_visuais(self.config.overlay_ativo);
+
+        if !self.config.overlay_ativo {
+            self.leitor.parar_leitura();
+        }
+    }
+
     pub(crate) fn salvar_estado_no_perfil_atual(&mut self) {
         if let Some(perfil) = self.perfis.get_mut(self.perfil_atual) {
-            perfil.atualizar_com_estado(
-                &self.config,
+            perfil.atualizar_com_subsistemas(
                 &self.leitor,
                 &self.lupa,
                 &self.mira,
                 &self.conforto,
             );
         }
+        self.config.perfis_salvos = self.perfis.clone();
+        self.config.perfil_ativo_indice = self.perfil_atual;
+        self.config.marcar_sujo();
     }
 
     pub(crate) fn trocar_perfil(&mut self, novo_indice: usize) {
@@ -31,26 +99,26 @@ impl GhostOverlayApp {
     fn aplicar_perfil_indice(&mut self, indice: usize) {
         self.perfil_atual = indice;
         self.perfis[indice].utilizado = true;
+        self.config.perfil_ativo_indice = indice;
 
         let perfil = self.perfis[indice].clone();
         perfil.aplicar_ao_sistema(
-            &mut self.config,
-            &mut self.audio,
+            self.config.overlay_ativo,
             &mut self.leitor,
             &mut self.lupa,
             &mut self.mira,
             &mut self.conforto,
         );
+        self.config.perfis_salvos = self.perfis.clone();
+        self.config.marcar_sujo();
     }
 
     pub(crate) fn adicionar_novo_perfil(&mut self) {
         let numero = self.perfis.len() + 1;
-        let padrao = AppConfig::default();
-        self.perfis.push(PerfilJogo::from_config(
-            format!("Perfil {}", numero),
-            false,
-            &padrao,
-        ));
+        self.perfis
+            .push(PerfilJogo::novo_padrao(format!("Perfil {}", numero), false));
+        self.config.perfis_salvos = self.perfis.clone();
+        self.config.marcar_sujo();
     }
 
     pub(crate) fn excluir_perfil_atual(&mut self) {
@@ -73,6 +141,8 @@ impl GhostOverlayApp {
                 perfil.utilizado = true;
             }
         }
+        self.config.perfis_salvos = self.perfis.clone();
+        self.config.marcar_sujo();
     }
 
     pub(crate) fn remover_card_perfil(&mut self, card: CardFuncao) {
@@ -85,40 +155,7 @@ impl GhostOverlayApp {
             self.limpar_estado_arraste();
         }
 
-        match card {
-            CardFuncao::AjustesImagem => {
-                self.config.contraste = 1.0;
-                self.config.saturacao = 1.0;
-                self.config.brilho = 0.0;
-                crate::resources::filters::atualizar_filtros(
-                    self.config.filtro_atual,
-                    self.config.brilho,
-                    self.config.contraste,
-                    self.config.saturacao,
-                    self.config.intensidade,
-                );
-            }
-            CardFuncao::FiltroDaltonismo => {
-                self.config.filtro_atual = ModoDaltonismo::Desativado;
-                self.config.intensidade = 1.0;
-                crate::resources::filters::atualizar_filtros(
-                    self.config.filtro_atual,
-                    self.config.brilho,
-                    self.config.contraste,
-                    self.config.saturacao,
-                    self.config.intensidade,
-                );
-            }
-            CardFuncao::LimitadorAudio => {
-                self.config.limitador_ligado = false;
-                self.audio.set_ativo(false);
-            }
-            CardFuncao::MiraAuxiliar => self.mira.ativo = false,
-            CardFuncao::Lupa => self.lupa.ativo = false,
-            CardFuncao::LeitorTela => self.leitor.ativo = false,
-            CardFuncao::ConfortoVisual => self.conforto.ativo = false,
-        }
-
+        self.set_module_active(card, false);
         self.salvar_estado_no_perfil_atual();
     }
 
@@ -132,6 +169,8 @@ impl GhostOverlayApp {
                 }
             }
         }
+        self.config.perfis_salvos = self.perfis.clone();
+        self.config.marcar_sujo();
     }
 
     pub(crate) fn restaurar_ordem_cards_perfil(&mut self) {
@@ -140,5 +179,7 @@ impl GhostOverlayApp {
             perfil.utilizado = true;
         }
         self.limpar_estado_arraste();
+        self.config.perfis_salvos = self.perfis.clone();
+        self.config.marcar_sujo();
     }
 }

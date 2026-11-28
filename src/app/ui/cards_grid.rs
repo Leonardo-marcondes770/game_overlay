@@ -291,187 +291,215 @@ impl GhostOverlayApp {
         total_cards: usize,
         video_changed: &mut bool,
     ) -> Rect {
-        let mut card =
-            frame_card_estado(self.config.overlay_ativo, self.is_module_active(card_type));
-        if self.editando_cards_perfil {
-            card = card.stroke(Stroke::new(1.5, Color32::WHITE));
-        }
+        ui.push_id(card_type as usize, |ui| {
+            let mut card =
+                frame_card_estado(self.config.overlay_ativo, self.is_module_active(card_type));
+            if self.editando_cards_perfil {
+                card = card.stroke(Stroke::new(1.5, Color32::WHITE));
+            }
 
-        let frame_response = card.show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            let frame_response = card.show(ui, |ui| {
+                ui.set_width(ui.available_width());
 
-            // Disable internal card controls while move mode is active.
-            ui.add_enabled_ui(!self.editando_cards_perfil, |ui| {
-                self.desenhar_conteudo_card(ui, ctx, card_type, video_changed);
+                // Disable internal card controls while move mode is active.
+                ui.add_enabled_ui(!self.editando_cards_perfil, |ui| {
+                    self.desenhar_conteudo_card(ui, ctx, card_type, video_changed);
+                });
             });
-        });
 
-        let card_rect = frame_response.response.rect;
-        let mut slot_bottom = card_rect.max.y;
+            let card_rect = frame_response.response.rect;
+            let mut slot_bottom = card_rect.max.y;
 
-        if self.editando_cards_perfil {
-            ui.add_space(6.0);
+            if self.editando_cards_perfil {
+                ui.add_space(6.0);
 
-            let mut drag_handle_rect = Rect::NOTHING;
+                let mut drag_handle_rect = Rect::NOTHING;
 
-            let footer_bar = Frame::none()
-                .fill(COR_ALCA_NORMAL)
-                .rounding(Rounding::same(4.0))
-                .inner_margin(Margin::symmetric(8.0, 5.0))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let bar_left = ui.cursor().min.x;
+                let footer_bar = Frame::none()
+                    .fill(COR_ALCA_NORMAL)
+                    .rounding(Rounding::same(4.0))
+                    .inner_margin(Margin::symmetric(8.0, 5.0))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let bar_rect = ui.available_rect_before_wrap();
 
-                        let (grip_rect, _) =
-                            ui.allocate_exact_size(Vec2::new(14.0, 22.0), Sense::hover());
-                        let gx = grip_rect.min.x + 3.0;
-                        let gy = grip_rect.center().y;
-                        for dx in [0.0, 5.0] {
-                            for dy in [-4.0, 0.0, 4.0] {
-                                ui.painter().circle_filled(
-                                    egui::pos2(gx + dx, gy + dy),
-                                    1.2,
-                                    COR_TEXTO_SECUNDARIO,
-                                );
+                            let (grip_rect, _) =
+                                ui.allocate_exact_size(Vec2::new(14.0, 22.0), Sense::hover());
+                            let gx = grip_rect.min.x + 3.0;
+                            let gy = grip_rect.center().y;
+                            for dx in [0.0, 5.0] {
+                                for dy in [-4.0, 0.0, 4.0] {
+                                    ui.painter().circle_filled(
+                                        egui::pos2(gx + dx, gy + dy),
+                                        1.2,
+                                        COR_TEXTO_SECUNDARIO,
+                                    );
+                                }
                             }
-                        }
 
-                        ui.label(
-                            RichText::new("Arraste para mover")
-                                .color(COR_TEXTO_SECUNDARIO)
-                                .size(12.5),
-                        );
+                            let label_resp = ui.label(
+                                RichText::new("Arraste para mover")
+                                    .color(COR_TEXTO_SECUNDARIO)
+                                    .size(12.5),
+                            );
+                            let left_min_end = label_resp.rect.max.x;
+                            let mut buttons_left_x = bar_rect.max.x;
 
-                        let actions_width = 96.0;
-                        let spacer_width =
-                            (ui.available_width() - actions_width - 4.0).max(4.0);
-                        let (spacer_rect, _) =
-                            ui.allocate_exact_size(Vec2::new(spacer_width, 22.0), Sense::hover());
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let delete_btn = if let Some(img) =
+                                    self.icones.imagem(Icone::Remover, 13.0, Color32::WHITE)
+                                {
+                                    egui::Button::image(img)
+                                        .fill(COR_PERIGO)
+                                        .rounding(Rounding::same(4.0))
+                                        .min_size(Vec2::new(26.0, 22.0))
+                                } else {
+                                    egui::Button::new(RichText::new("X").color(Color32::WHITE))
+                                        .fill(COR_PERIGO)
+                                        .rounding(Rounding::same(4.0))
+                                        .min_size(Vec2::new(26.0, 22.0))
+                                };
 
-                        drag_handle_rect = Rect::from_min_max(
-                            egui::pos2(bar_left, spacer_rect.min.y),
-                            spacer_rect.max,
-                        );
+                                let del_resp = ui
+                                    .add(delete_btn)
+                                    .on_hover_text("Ocultar e desativar este módulo neste perfil");
+                                registrar_leitura_ui(
+                                    ui,
+                                    &del_resp,
+                                    format!("Botão Ocultar módulo {}", card_type.titulo()),
+                                );
+                                if del_resp.clicked() {
+                                    self.remover_card_perfil(card_type);
+                                }
 
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let delete_btn = if let Some(img) =
-                                self.icones.imagem(Icone::Remover, 13.0, Color32::WHITE)
-                            {
-                                egui::Button::image(img)
-                                    .fill(COR_PERIGO)
+                                let can_move_down = slot_index + 1 < total_cards;
+                                let down_tint = if can_move_down {
+                                    Color32::WHITE
+                                } else {
+                                    Color32::from_gray(130)
+                                };
+                                let down_btn = if let Some(img) =
+                                    self.icones.imagem(Icone::SetaBaixo, 13.0, down_tint)
+                                {
+                                    egui::Button::image(img)
+                                        .rounding(Rounding::same(4.0))
+                                        .min_size(Vec2::new(26.0, 22.0))
+                                } else {
+                                    egui::Button::new(
+                                        RichText::new("v").color(down_tint).size(12.0),
+                                    )
                                     .rounding(Rounding::same(4.0))
                                     .min_size(Vec2::new(26.0, 22.0))
-                            } else {
-                                egui::Button::new(RichText::new("X").color(Color32::WHITE))
-                                    .fill(COR_PERIGO)
+                                };
+                                let down_resp = ui
+                                    .add_enabled(can_move_down, down_btn)
+                                    .on_hover_text("Mover módulo para depois");
+                                registrar_leitura_ui(
+                                    ui,
+                                    &down_resp,
+                                    format!("Botão Mover {} para depois", card_type.titulo()),
+                                );
+                                if down_resp.clicked() && can_move_down {
+                                    self.reordenar_card_perfil(card_type, slot_index + 1);
+                                    self.salvar_estado_no_perfil_atual();
+                                    enfileirar_fala_ui(
+                                        ctx,
+                                        format!(
+                                            "{} movido para posição {}",
+                                            card_type.titulo(),
+                                            slot_index + 2
+                                        ),
+                                    );
+                                }
+
+                                let can_move_up = slot_index > 0;
+                                let up_tint = if can_move_up {
+                                    Color32::WHITE
+                                } else {
+                                    Color32::from_gray(130)
+                                };
+                                let up_btn = if let Some(img) =
+                                    self.icones.imagem(Icone::SetaCima, 13.0, up_tint)
+                                {
+                                    egui::Button::image(img)
+                                        .rounding(Rounding::same(4.0))
+                                        .min_size(Vec2::new(26.0, 22.0))
+                                } else {
+                                    egui::Button::new(
+                                        RichText::new("^").color(up_tint).size(12.0),
+                                    )
                                     .rounding(Rounding::same(4.0))
                                     .min_size(Vec2::new(26.0, 22.0))
-                            };
-
-                            let del_resp = ui
-                                .add(delete_btn)
-                                .on_hover_text("Ocultar e desativar este módulo neste perfil");
-                            registrar_leitura_ui(
-                                ui,
-                                &del_resp,
-                                format!("Botão Ocultar módulo {}", card_type.titulo()),
-                            );
-                            if del_resp.clicked() {
-                                self.remover_card_perfil(card_type);
-                            }
-
-                            let can_move_down = slot_index + 1 < total_cards;
-                            let down_btn = egui::Button::new(
-                                RichText::new("↓").color(Color32::WHITE).size(12.0),
-                            )
-                            .rounding(Rounding::same(4.0))
-                            .min_size(Vec2::new(26.0, 22.0));
-                            let down_resp = ui
-                                .add_enabled(can_move_down, down_btn)
-                                .on_hover_text("Mover módulo para depois");
-                            registrar_leitura_ui(
-                                ui,
-                                &down_resp,
-                                format!("Botão Mover {} para depois", card_type.titulo()),
-                            );
-                            if down_resp.clicked() && can_move_down {
-                                self.reordenar_card_perfil(card_type, slot_index + 1);
-                                self.salvar_estado_no_perfil_atual();
-                                enfileirar_fala_ui(
-                                    ctx,
-                                    format!(
-                                        "{} movido para posição {}",
-                                        card_type.titulo(),
-                                        slot_index + 2
-                                    ),
+                                };
+                                let up_resp = ui
+                                    .add_enabled(can_move_up, up_btn)
+                                    .on_hover_text("Mover módulo para antes");
+                                registrar_leitura_ui(
+                                    ui,
+                                    &up_resp,
+                                    format!("Botão Mover {} para antes", card_type.titulo()),
                                 );
-                            }
+                                if up_resp.clicked() && can_move_up {
+                                    self.reordenar_card_perfil(card_type, slot_index - 1);
+                                    self.salvar_estado_no_perfil_atual();
+                                    enfileirar_fala_ui(
+                                        ctx,
+                                        format!(
+                                            "{} movido para posição {}",
+                                            card_type.titulo(),
+                                            slot_index
+                                        ),
+                                    );
+                                }
 
-                            let can_move_up = slot_index > 0;
-                            let up_btn = egui::Button::new(
-                                RichText::new("↑").color(Color32::WHITE).size(12.0),
-                            )
-                            .rounding(Rounding::same(4.0))
-                            .min_size(Vec2::new(26.0, 22.0));
-                            let up_resp = ui
-                                .add_enabled(can_move_up, up_btn)
-                                .on_hover_text("Mover módulo para antes");
-                            registrar_leitura_ui(
-                                ui,
-                                &up_resp,
-                                format!("Botão Mover {} para antes", card_type.titulo()),
+                                buttons_left_x = up_resp.rect.min.x;
+                            });
+
+                            let drag_right = (buttons_left_x - 6.0).max(left_min_end);
+                            drag_handle_rect = Rect::from_min_max(
+                                bar_rect.min,
+                                egui::pos2(drag_right, bar_rect.max.y),
                             );
-                            if up_resp.clicked() && can_move_up {
-                                self.reordenar_card_perfil(card_type, slot_index - 1);
-                                self.salvar_estado_no_perfil_atual();
-                                enfileirar_fala_ui(
-                                    ctx,
-                                    format!(
-                                        "{} movido para posição {}",
-                                        card_type.titulo(),
-                                        slot_index
-                                    ),
-                                );
-                            }
                         });
                     });
-                });
 
-            slot_bottom = footer_bar.response.rect.max.y;
+                slot_bottom = footer_bar.response.rect.max.y;
 
-            let drag_body = ui.interact(
-                card_rect,
-                Id::new(("drag_card_body", card_type as usize)),
-                Sense::drag(),
-            );
-            let drag_footer = ui.interact(
-                drag_handle_rect,
-                Id::new(("drag_card_footer", card_type as usize)),
-                Sense::drag(),
-            );
-
-            let hovered = drag_body.hovered() || drag_footer.hovered();
-            let started = drag_body.drag_started() || drag_footer.drag_started();
-
-            if hovered && self.card_arrastando.is_none() {
-                ctx.set_cursor_icon(CursorIcon::Grab);
-                ui.painter().rect_stroke(
+                let drag_body = ui.interact(
                     card_rect,
-                    Rounding::same(8.0),
-                    Stroke::new(2.0, Color32::WHITE),
+                    Id::new(("drag_card_body", card_type as usize)),
+                    Sense::drag(),
                 );
+                let drag_footer = ui.interact(
+                    drag_handle_rect,
+                    Id::new(("drag_card_footer", card_type as usize)),
+                    Sense::drag(),
+                );
+
+                let hovered = drag_body.hovered() || drag_footer.hovered();
+                let started = drag_body.drag_started() || drag_footer.drag_started();
+
+                if hovered && self.card_arrastando.is_none() {
+                    ctx.set_cursor_icon(CursorIcon::Grab);
+                    ui.painter().rect_stroke(
+                        card_rect,
+                        Rounding::same(8.0),
+                        Stroke::new(2.0, Color32::WHITE),
+                    );
+                }
+
+                if started {
+                    self.card_arrastando = Some(card_type);
+                    self.card_destino_preview = Some(slot_index);
+                    self.card_arrastando_altura =
+                        (slot_bottom - card_rect.min.y).max(card_rect.height());
+                }
             }
 
-            if started {
-                self.card_arrastando = Some(card_type);
-                self.card_destino_preview = Some(slot_index);
-                self.card_arrastando_altura =
-                    (slot_bottom - card_rect.min.y).max(card_rect.height());
-            }
-        }
-
-        Rect::from_min_max(card_rect.min, egui::pos2(card_rect.max.x, slot_bottom))
+            Rect::from_min_max(card_rect.min, egui::pos2(card_rect.max.x, slot_bottom))
+        })
+        .inner
     }
 
     /// Tracks pointer coordinates during an active drag operation, renders the

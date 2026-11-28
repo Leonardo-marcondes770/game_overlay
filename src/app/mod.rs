@@ -65,6 +65,22 @@ fn load_logo_texture(ctx: &Context) -> Option<TextureHandle> {
     ))
 }
 
+/// Decodes `assets/OverlayContrast.png` for the minimized floating launcher button.
+fn load_floating_logo_texture(ctx: &Context) -> Option<TextureHandle> {
+    let png_bytes = include_bytes!("../../assets/OverlayContrast.png");
+    let rgba_image = image::load_from_memory_with_format(png_bytes, image::ImageFormat::Png)
+        .ok()?
+        .to_rgba8();
+    let size = [rgba_image.width() as usize, rgba_image.height() as usize];
+    let color_image = egui::ColorImage::from_rgba_unmultiplied(size, rgba_image.as_raw());
+
+    Some(ctx.load_texture(
+        "ghost_overlay_floating_logo",
+        color_image,
+        egui::TextureOptions::LINEAR,
+    ))
+}
+
 /// Root state container holding active accessibility managers, saved game profiles,
 /// and transient UI interaction flags.
 pub struct GhostOverlayApp {
@@ -75,6 +91,7 @@ pub struct GhostOverlayApp {
     pub conforto: GerenciadorConforto,
     pub icones: BancoIcones,
     pub logo_texture: Option<TextureHandle>,
+    pub floating_logo_texture: Option<TextureHandle>,
     pub pos_logo_flutuante: Option<Pos2>,
     pub modo_menu_interativo: bool,
     pub aba_atual: MenuTab,
@@ -83,12 +100,16 @@ pub struct GhostOverlayApp {
     pub editando_nome_perfil: bool,
     pub editando_cards_perfil: bool,
     pub confirmando_exclusao_perfil: bool,
+    pub confirmando_restaurar_padroes: bool,
     pub deve_fechar: bool,
     pub card_arrastando: Option<CardFuncao>,
     pub card_destino_preview: Option<usize>,
     pub card_arrastando_altura: f32,
     pub capturando_atalho: Option<AcaoAtalho>,
     pub erros_registro_atalhos: [Option<String>; 4],
+    pub janela_maximizada: bool,
+    pub restaurar_geometria_pendente: bool,
+    pub rect_janela_restaurada: Option<egui::Rect>,
 }
 
 impl GhostOverlayApp {
@@ -99,8 +120,10 @@ impl GhostOverlayApp {
         aplicar_tema_ghost(ctx);
 
         let logo_texture = load_logo_texture(ctx);
+        let floating_logo_texture = load_floating_logo_texture(ctx);
         let icones = BancoIcones::carregar(ctx);
         let mut config = AppConfig::carregar();
+        config.mostrar_logo_flutuante = true;
 
         let mut profiles = if config.perfis_salvos.is_empty() {
             vec![
@@ -142,6 +165,7 @@ impl GhostOverlayApp {
             conforto,
             icones,
             logo_texture,
+            floating_logo_texture,
             pos_logo_flutuante: None,
             modo_menu_interativo: true,
             aba_atual: MenuTab::Profiles,
@@ -150,12 +174,16 @@ impl GhostOverlayApp {
             editando_nome_perfil: false,
             editando_cards_perfil: false,
             confirmando_exclusao_perfil: false,
+            confirmando_restaurar_padroes: false,
             deve_fechar: false,
             card_arrastando: None,
             card_destino_preview: None,
             card_arrastando_altura: 150.0,
             capturando_atalho: None,
             erros_registro_atalhos: [None, None, None, None],
+            janela_maximizada: false,
+            restaurar_geometria_pendente: false,
+            rect_janela_restaurada: None,
         }
     }
 
@@ -418,10 +446,12 @@ impl GhostOverlayApp {
             }
         }
 
-        // Escape exits card edit mode or minimizes the menu when no text input is active.
+        // Escape exits active modals, card edit mode, or minimizes the menu.
         if !wants_text && ctx.input(|i| i.key_pressed(Key::Escape)) {
             if self.confirmando_exclusao_perfil {
                 self.confirmando_exclusao_perfil = false;
+            } else if self.confirmando_restaurar_padroes {
+                self.confirmando_restaurar_padroes = false;
             } else if self.editando_cards_perfil {
                 self.editando_cards_perfil = false;
                 self.limpar_estado_arraste();

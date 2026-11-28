@@ -21,6 +21,8 @@ pub enum Icone {
     Guia,
     Config,
     Reset,
+    SetaCima,
+    SetaBaixo,
 }
 
 impl Icone {
@@ -72,6 +74,16 @@ impl Icone {
                 Icone::Reset,
                 "icone_resetar",
                 include_bytes!("../../assets/icons/reset.png"),
+            ),
+            (
+                Icone::SetaCima,
+                "icone_seta_cima",
+                include_bytes!("../../assets/icons/seta_cima.png"),
+            ),
+            (
+                Icone::SetaBaixo,
+                "icone_seta_baixo",
+                include_bytes!("../../assets/icons/seta_baixo.png"),
             ),
         ]
     }

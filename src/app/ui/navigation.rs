@@ -29,16 +29,8 @@ impl GhostOverlayApp {
             limpar_ultimo_interagido(ui.ctx());
         }
 
-        ui.painter().rect_filled(
-            sidebar_rect,
-            Rounding {
-                nw: 8.0,
-                sw: 8.0,
-                ne: 0.0,
-                se: 0.0,
-            },
-            COR_FUNDO_SIDEBAR,
-        );
+        ui.painter()
+            .rect_filled(sidebar_rect, Rounding::ZERO, COR_FUNDO_SIDEBAR);
 
         let sidebar_inner = Rect::from_min_max(
             egui::pos2(sidebar_rect.min.x + 10.0, sidebar_rect.min.y + 16.0),
@@ -383,8 +375,8 @@ impl GhostOverlayApp {
             });
     }
 
-    /// Renders the top content header featuring the active tab/profile title,
-    /// the master toggle switch (active by default), and window minimize/close actions.
+    /// Renders the top content header featuring the active tab/profile title
+    /// and the master toggle switch (active by default).
     fn render_header(&mut self, ui: &mut Ui) {
         Frame::none()
             .inner_margin(Margin {
@@ -416,38 +408,6 @@ impl GhostOverlayApp {
                     }
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let close_resp = self.icones.botao_icone(
-                            ui,
-                            Icone::Fechar,
-                            14.0,
-                            COR_BRANCO,
-                            "Fechar",
-                            "Fechar Overlay",
-                        );
-                        registrar_leitura_ui(ui, &close_resp, "Botão Fechar overlay");
-                        if close_resp.clicked() {
-                            self.deve_fechar = true;
-                        }
-
-                        let min_resp = self.icones.botao_icone(
-                            ui,
-                            Icone::Minimizar,
-                            14.0,
-                            Color32::WHITE,
-                            "Minimizar",
-                            "Minimizar Menu",
-                        );
-                        registrar_leitura_ui(
-                            ui,
-                            &min_resp,
-                            "Botão Minimizar menu, atalho Shift mais F11",
-                        );
-                        if min_resp.clicked() {
-                            self.modo_menu_interativo = false;
-                        }
-
-                        ui.add_space(10.0);
-
                         let mut master_on = self.config.overlay_ativo;
                         let master_tip = if master_on {
                             "Desligar todos os recursos ativos"

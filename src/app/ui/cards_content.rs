@@ -348,21 +348,7 @@ impl GhostOverlayApp {
                 );
                 registrar_leitura_ui(ui, &reset_resp, "Botão Restaurar Padrões");
                 if reset_resp.clicked() {
-                    self.config.overlay_ativo = true;
-                    self.config.leitor_overlay_ativo = false;
-                    self.config.mostrar_logo_flutuante = true;
-
-                    self.perfis[self.perfil_atual].imagem = ConfigAjustesImagem::default();
-                    self.perfis[self.perfil_atual].daltonismo = ConfigFiltroDaltonismo::default();
-
-                    self.leitor.resetar_tudo();
-                    self.lupa.ativo = false;
-                    self.mira = GerenciadorMira::default();
-                    self.conforto = GerenciadorConforto::default();
-
-                    self.restaurar_ordem_cards_perfil();
-                    self.aplicar_filtros_visuais();
-                    self.salvar_estado_no_perfil_atual();
+                    self.confirmando_restaurar_padroes = true;
                 }
 
                 ui.add_space(12.0);
@@ -386,6 +372,27 @@ impl GhostOverlayApp {
 
         ui.add_space(12.0);
         self.renderizar_card_compartilhar_perfis(ui);
+    }
+
+    pub(super) fn executar_restaurar_padroes(&mut self) {
+        self.config.overlay_ativo = true;
+        self.config.leitor_overlay_ativo = false;
+        self.config.mostrar_logo_flutuante = true;
+
+        self.perfis[self.perfil_atual].imagem = ConfigAjustesImagem::default();
+        self.perfis[self.perfil_atual].daltonismo = ConfigFiltroDaltonismo::default();
+
+        self.leitor.resetar_tudo();
+        self.leitor.parar_leitura();
+        self.lupa.ativo = false;
+        self.mira = GerenciadorMira::default();
+        self.conforto = GerenciadorConforto::default();
+
+        self.restaurar_ordem_cards_perfil();
+        self.aplicar_filtros_visuais();
+        self.salvar_estado_no_perfil_atual();
+        self.config.marcar_sujo();
+        self.confirmando_restaurar_padroes = false;
     }
 
     fn renderizar_card_atalhos(&mut self, ui: &mut Ui) {
@@ -565,7 +572,7 @@ impl GhostOverlayApp {
             ui.add_space(6.0);
             texto_acessivel(
                 ui,
-                "Salve um perfil em arquivo (.json) ou gere um código para usar em outro computador ou compartilhar com outro jogador.",
+                "Salve um perfil em arquivo (.json), gere um código para usar em outro computador ou compartilhar com outro jogador.",
             );
 
             ui.add_space(10.0);

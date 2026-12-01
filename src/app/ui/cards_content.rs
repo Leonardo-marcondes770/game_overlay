@@ -233,25 +233,95 @@ impl GhostOverlayApp {
         let atalho_toggle = self.config.atalhos.desativar_overlay.descricao_falada();
         let atalho_perfil_ant = self.config.atalhos.perfil_anterior.descricao_falada();
         let atalho_perfil_prox = self.config.atalhos.proximo_perfil.descricao_falada();
+        let atalho_leitor_ui = self.config.atalhos.leitor_interface.descricao_falada();
 
-        let itens_guia = [
+        let texto_disclaimer_1 = "O GhostOverlay atua apenas como uma camada visual e de leitura de tela sobre o Windows, sem alterar arquivos ou a memória dos jogos. Mesmo assim, sistemas anti-cheat e os Termos de Serviço de alguns jogos online e competitivos podem restringir overlays de terceiros ou ferramentas de assistência visual, como Mira na Tela, Lupa e captura de tela.";
+        let texto_disclaimer_2 = "Antes de usar o aplicativo em jogos online, verifique as regras e políticas do jogo. O uso em jogos online é de responsabilidade do usuário e pode resultar em bloqueio do overlay, suspensão ou banimento da conta.";
+
+        let itens_uso = [
             format!(
-                "Abrir ou fechar overlay ({}): Mostra ou esconde este painel sobre o jogo.",
+                "Abrir ou fechar overlay ({}): Mostra ou minimiza este painel sobre o jogo.",
                 atalho_menu
             ),
             format!(
-                "Ativar ou desativar overlay ({}): Liga ou pausa todos os módulos ativos.",
+                "Ativar ou desativar overlay ({}): Liga ou pausa todos os módulos ativos sem fechar o programa.",
                 atalho_toggle
             ),
             format!(
-                "Subir ou descer perfil ({} e {}): Alterna rapidamente entre os perfis configurados.",
+                "Alternar entre perfis ({} e {}): Navega rapidamente pelos perfis configurados.",
                 atalho_perfil_ant, atalho_perfil_prox
             ),
-            "Navegação por Teclado: Use Tab e Shift mais Tab para percorrer os controles, Enter ou Espaço para ativar ou expandir seções e as setas para ajustar barras e valores.".to_string(),
-            "Leitor da Interface (Ctrl mais L): Ativa ou desativa a narração automática dos controles do próprio overlay.".to_string(),
-            "Atalhos Internos do Menu: Ctrl mais 1 a 9 seleciona um perfil direto, Ctrl mais Seta Cima ou Baixo navega entre perfis e Ctrl mais P, G ou K alterna entre Perfis, Guia e Configurações.".to_string(),
+            format!(
+                "Leitor da interface ({}): Ativa ou desativa a narração automática dos controles do próprio overlay.",
+                atalho_leitor_ui
+            ),
+            "Atalhos por módulo: Em Configurações, você pode definir teclas globais para ligar ou desligar cada recurso individualmente durante o jogo.".to_string(),
+            "Modo de exibição do jogo: Para que o overlay apareça sobre o jogo, utilize o modo Tela Cheia sem Bordas (Borderless) ou Modo Janela. Jogos em Tela Cheia Exclusiva podem ocultar janelas transparentes.".to_string(),
+            "Perfis e organização: Crie perfis por jogo, reordene ou oculte cards no modo de edição da barra lateral e exporte ou importe configurações por arquivo .json ou código compartilhável.".to_string(),
+            "Navegação por teclado: Use Tab e Shift mais Tab para percorrer os controles, Enter ou Espaço para ativar ou expandir seções, setas para ajustar valores, Ctrl mais 1 a 9 para selecionar perfis e Ctrl mais P, G ou K para alternar entre Perfis, Guia e Configurações.".to_string(),
         ];
 
+        let itens_modulos = [
+            "Ajustes de Imagem: Controla brilho, contraste e saturação da tela em tempo real.",
+            "Filtro de Daltonismo: Aplica correção de cores para Protanopia, Deuteranopia, Tritanopia e Acromatopsia com intensidade ajustável.",
+            "Mira na Tela: Exibe uma mira auxiliar fixa e personalizável no centro da tela.",
+            "Lupa: Amplia a região ao redor do cursor ou uma área fixa, com filtro para pixel art.",
+            "Leitor Fixo e Leitor de Mouse: Capturam textos da tela via OCR e fazem a leitura em voz alta, com opção de tradução.",
+            "Âncoras Visuais: Exibe guias estáticas na tela e vinheta periférica para ajudar a reduzir cinetose (enjoo de movimento).",
+        ];
+
+        let cor_alerta = Color32::from_rgb(245, 190, 65);
+        let fundo_alerta = Color32::from_rgba_unmultiplied(245, 180, 50, 16);
+
+        // 1. Disclaimer de uso em jogos online
+        egui::Frame::none()
+            .fill(fundo_alerta)
+            .rounding(egui::Rounding::same(8.0))
+            .stroke(egui::Stroke::new(1.5, cor_alerta))
+            .inner_margin(egui::Margin::same(16.0))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.heading(
+                        RichText::new("Aviso Importante: Uso em Jogos Online")
+                            .color(cor_alerta)
+                            .strong(),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if botao_acessivel(ui, "Ouvir Aviso").clicked() {
+                            self.leitor.falar_interface(&format!(
+                                "Aviso importante sobre uso em jogos online. {} {}",
+                                texto_disclaimer_1, texto_disclaimer_2
+                            ));
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+
+                let resp_1 = ui.add(
+                    egui::Label::new(RichText::new(texto_disclaimer_1).color(Color32::WHITE))
+                        .wrap()
+                        .sense(sense_focavel()),
+                );
+                registrar_leitura_ui(ui, &resp_1, texto_disclaimer_1);
+
+                ui.add_space(6.0);
+
+                let resp_2 = ui.add(
+                    egui::Label::new(
+                        RichText::new(texto_disclaimer_2)
+                            .color(COR_BRANCO)
+                            .strong(),
+                    )
+                    .wrap()
+                    .sense(sense_focavel()),
+                );
+                registrar_leitura_ui(ui, &resp_2, texto_disclaimer_2);
+            });
+
+        ui.add_space(12.0);
+
+        // 2. Como usar e atalhos
         frame_card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -262,19 +332,54 @@ impl GhostOverlayApp {
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if botao_acessivel(ui, "Ouvir Guia Completo").clicked() {
-                        self.leitor.falar_interface(&itens_guia.join(" "));
+                        let texto_completo = format!(
+                            "Aviso importante sobre jogos online. {} {} Como usar o GhostOverlay. {} Módulos disponíveis. {}",
+                            texto_disclaimer_1,
+                            texto_disclaimer_2,
+                            itens_uso.join(" "),
+                            itens_modulos.join(" ")
+                        );
+                        self.leitor.falar_interface(&texto_completo);
                     }
                 });
             });
             ui.add_space(8.0);
 
-            for item in &itens_guia {
+            for (idx, item) in itens_uso.iter().enumerate() {
+                if idx > 0 {
+                    ui.add_space(4.0);
+                }
                 let label_resp = ui.add(
-                    egui::Label::new(format!("- {}", item))
+                    egui::Label::new(format!("• {}", item))
                         .wrap()
                         .sense(sense_focavel()),
                 );
                 registrar_leitura_ui(ui, &label_resp, item);
+            }
+        });
+
+        ui.add_space(12.0);
+
+        // 3. Resumo dos módulos
+        frame_card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.heading(
+                RichText::new("Módulos Disponíveis")
+                    .color(COR_CIANO)
+                    .strong(),
+            );
+            ui.add_space(8.0);
+
+            for (idx, modulo) in itens_modulos.iter().enumerate() {
+                if idx > 0 {
+                    ui.add_space(4.0);
+                }
+                let label_resp = ui.add(
+                    egui::Label::new(format!("• {}", modulo))
+                        .wrap()
+                        .sense(sense_focavel()),
+                );
+                registrar_leitura_ui(ui, &label_resp, *modulo);
             }
         });
     }
@@ -294,7 +399,7 @@ impl GhostOverlayApp {
                 let leitor_ui_resp = checkbox_acessivel(
                     ui,
                     &mut self.config.leitor_overlay_ativo,
-                    "Leitor de tela da interface do overlay (Ctrl + L)",
+                    "Leitor de tela da interface do overlay",
                 );
                 if leitor_ui_resp.changed() {
                     self.config.marcar_sujo();

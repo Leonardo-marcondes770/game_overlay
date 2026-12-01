@@ -5,15 +5,18 @@ use egui_window_glfw_passthrough::{GlfwBackend, GlfwConfig};
 use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
 use glfw::Context as _;
 use glow::HasContext;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Magnification::{
     MagInitialize, MagSetFullscreenColorEffect, MagUninitialize, MAGCOLOREFFECT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowA, GetSystemMetrics, SetWindowDisplayAffinity, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    FindWindowA, GetSystemMetrics, LoadImageW, SendMessageW, SetWindowDisplayAffinity, ICON_BIG,
+    ICON_SMALL, IMAGE_ICON, LR_SHARED, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, WM_SETICON,
 };
 
-use crate::app::GhostOverlayApp;
+use crate::app::{CardFuncao, GhostOverlayApp};
+use crate::system::hotkeys::AcaoAtalho;
 
 const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -63,6 +66,18 @@ fn inicializar_janela_overlay() -> GlfwBackend {
         let hwnd = FindWindowA(std::ptr::null(), b"GhostOverlay\0".as_ptr());
         if hwnd != 0 {
             SetWindowDisplayAffinity(hwnd, 0x00000011); // WDA_EXCLUDEFROMCAPTURE
+
+            let hinstance = GetModuleHandleW(std::ptr::null());
+            let resource_id = 1usize as *const u16;
+            let hicon_big = LoadImageW(hinstance, resource_id, IMAGE_ICON, 32, 32, LR_SHARED);
+            let hicon_small = LoadImageW(hinstance, resource_id, IMAGE_ICON, 16, 16, LR_SHARED);
+
+            if hicon_big != 0 {
+                SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, hicon_big);
+            }
+            if hicon_small != 0 {
+                SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, hicon_small);
+            }
         }
     }
 
@@ -130,13 +145,6 @@ pub fn executar() {
 
     while !backend.window.should_close() {
         backend.tick();
-        let mut raw_input = backend.take_raw_input();
-        for event in &mut raw_input.events {
-            if let egui::Event::MouseWheel { delta, .. } = event {
-                *delta *= 40.0;
-            }
-        }
-
         app.atualizar_tick(&egui_ctx);
 
         let pausar_globais = app.capturando_atalho.is_some();
@@ -150,20 +158,83 @@ pub fn executar() {
             if event.state == HotKeyState::Pressed && !pausar_globais {
                 if let Some(acao) = gerenciador_hotkeys.identificar_evento(event.id) {
                     match acao {
-                        crate::system::hotkeys::AcaoAtalho::AbrirFecharOverlay => {
-                            app.alternar_menu();
+                        AcaoAtalho::AbrirFecharOverlay => {
+                            if backend.window.is_iconified() {
+                                backend.window.restore();
+                                app.modo_menu_interativo = true;
+                            } else {
+                                app.alternar_menu();
+                            }
                         }
-                        crate::system::hotkeys::AcaoAtalho::DesativarOverlay => {
+                        AcaoAtalho::DesativarOverlay => {
                             app.alternar_overlay_global();
                         }
-                        crate::system::hotkeys::AcaoAtalho::PerfilAnterior => {
+                        AcaoAtalho::PerfilAnterior => {
                             app.voltar_perfil_anterior();
                         }
-                        crate::system::hotkeys::AcaoAtalho::ProximoPerfil => {
+                        AcaoAtalho::ProximoPerfil => {
                             app.avancar_proximo_perfil();
+                        }
+                        AcaoAtalho::AlternarLeitorInterface => {
+                            app.alternar_leitor_interface();
+                        }
+                        AcaoAtalho::AlternarAjustesImagem => {
+                            app.alternar_modulo(CardFuncao::AjustesImagem);
+                        }
+                        AcaoAtalho::AlternarFiltroDaltonismo => {
+                            app.alternar_modulo(CardFuncao::FiltroDaltonismo);
+                        }
+                        AcaoAtalho::AlternarMiraAuxiliar => {
+                            app.alternar_modulo(CardFuncao::MiraAuxiliar);
+                        }
+                        AcaoAtalho::AlternarLupa => {
+                            app.alternar_modulo(CardFuncao::Lupa);
+                        }
+                        AcaoAtalho::AlternarLeitorFixo => {
+                            app.alternar_modulo(CardFuncao::LeitorFixo);
+                        }
+                        AcaoAtalho::AlternarLeitorMouse => {
+                            app.alternar_modulo(CardFuncao::LeitorMouse);
+                        }
+                        AcaoAtalho::AlternarConfortoVisual => {
+                            app.alternar_modulo(CardFuncao::ConfortoVisual);
                         }
                     }
                 }
+            }
+        }
+
+        // Se o usuário clicar no ícone da barra de tarefas para minimizar a janela
+        // nativa, restaura imediatamente a camada do overlay e recolhe apenas o menu
+        // para que o logo flutuante permaneça visível na tela.
+        if backend.window.is_iconified() {
+            backend.window.restore();
+            let v_x = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
+            let v_y = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
+            let v_w = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) };
+            let v_h = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) };
+            backend.window.set_pos(v_x, v_y);
+            backend.window.set_size(v_w, v_h - 1);
+            backend.tick();
+
+            if app.modo_menu_interativo {
+                app.alternar_menu();
+            }
+            clear_frames_remaining = 2;
+        }
+
+        let [fb_w, fb_h] = backend.framebuffer_size_physical;
+        if fb_w == 0 || fb_h == 0 {
+            backend
+                .glfw
+                .wait_events_timeout(IDLE_POLL_INTERVAL.as_secs_f64());
+            continue;
+        }
+
+        let mut raw_input = backend.take_raw_input();
+        for event in &mut raw_input.events {
+            if let egui::Event::MouseWheel { delta, .. } = event {
+                *delta *= 40.0;
             }
         }
 

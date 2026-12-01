@@ -16,7 +16,7 @@ use crate::resources::reader::reader::GerenciadorLeitor;
 use crate::resources::view_comfort::GerenciadorConforto;
 use crate::system::config::AppConfig;
 use crate::system::hotkeys::{
-    capturar_combinacao_egui, AcaoAtalho, ResultadoCapturaAtalho,
+    capturar_combinacao_egui, AcaoAtalho, ResultadoCapturaAtalho, TOTAL_ACOES_ATALHO,
 };
 
 pub use icons::{BancoIcones, Icone};
@@ -31,14 +31,17 @@ pub enum MenuTab {
     Settings,
 }
 
-/// Rasterizes the vector SVG logo at `160x160` (`2x` supersampled for the `80px`
-/// sidebar header) with standard linear filtering so edges remain sharp.
-fn load_logo_texture(ctx: &Context) -> Option<TextureHandle> {
-    let svg_bytes = include_bytes!("../../assets/logo_white.svg");
+/// Rasterizes an embedded SVG into an `egui::TextureHandle` at `target_dimension`
+/// (`2x` supersampled) with linear filtering, returning `None` if the SVG renders empty.
+fn load_svg_texture(
+    ctx: &Context,
+    name: &str,
+    svg_bytes: &[u8],
+    target_dimension: f32,
+) -> Option<TextureHandle> {
     let options = resvg::usvg::Options::default();
     let tree = resvg::usvg::Tree::from_data(svg_bytes, &options).ok()?;
 
-    let target_dimension = 160.0_f32;
     let tree_size = tree.size();
     if tree_size.width() <= 0.0 || tree_size.height() <= 0.0 {
         return None;
@@ -53,32 +56,16 @@ fn load_logo_texture(ctx: &Context) -> Option<TextureHandle> {
     let transform = resvg::tiny_skia::Transform::from_scale(scale, scale);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
 
+    if !pixmap.data().chunks_exact(4).any(|px| px[3] > 0) {
+        return None;
+    }
+
     let color_image = egui::ColorImage::from_rgba_premultiplied(
         [width as usize, height as usize],
         pixmap.data(),
     );
 
-    Some(ctx.load_texture(
-        "ghost_overlay_logo",
-        color_image,
-        egui::TextureOptions::LINEAR,
-    ))
-}
-
-/// Decodes `assets/OverlayContrast.png` for the minimized floating launcher button.
-fn load_floating_logo_texture(ctx: &Context) -> Option<TextureHandle> {
-    let png_bytes = include_bytes!("../../assets/OverlayContrast.png");
-    let rgba_image = image::load_from_memory_with_format(png_bytes, image::ImageFormat::Png)
-        .ok()?
-        .to_rgba8();
-    let size = [rgba_image.width() as usize, rgba_image.height() as usize];
-    let color_image = egui::ColorImage::from_rgba_unmultiplied(size, rgba_image.as_raw());
-
-    Some(ctx.load_texture(
-        "ghost_overlay_floating_logo",
-        color_image,
-        egui::TextureOptions::LINEAR,
-    ))
+    Some(ctx.load_texture(name, color_image, egui::TextureOptions::LINEAR))
 }
 
 /// Root state container holding active accessibility managers, saved game profiles,
@@ -106,7 +93,7 @@ pub struct GhostOverlayApp {
     pub card_destino_preview: Option<usize>,
     pub card_arrastando_altura: f32,
     pub capturando_atalho: Option<AcaoAtalho>,
-    pub erros_registro_atalhos: [Option<String>; 4],
+    pub erros_registro_atalhos: [Option<String>; TOTAL_ACOES_ATALHO],
     pub janela_maximizada: bool,
     pub restaurar_geometria_pendente: bool,
     pub rect_janela_restaurada: Option<egui::Rect>,
@@ -119,8 +106,18 @@ impl GhostOverlayApp {
         theme::configurar_fontes(ctx);
         aplicar_tema_ghost(ctx);
 
-        let logo_texture = load_logo_texture(ctx);
-        let floating_logo_texture = load_floating_logo_texture(ctx);
+        let logo_texture = load_svg_texture(
+            ctx,
+            "ghost_overlay_logo",
+            include_bytes!("../../assets/logo_white.svg"),
+            160.0,
+        );
+        let floating_logo_texture = load_svg_texture(
+            ctx,
+            "ghost_overlay_floating_logo",
+            include_bytes!("../../assets/OverlayContrast.svg"),
+            96.0,
+        );
         let icones = BancoIcones::carregar(ctx);
         let mut config = AppConfig::carregar();
         config.mostrar_logo_flutuante = true;
@@ -180,7 +177,7 @@ impl GhostOverlayApp {
             card_destino_preview: None,
             card_arrastando_altura: 150.0,
             capturando_atalho: None,
-            erros_registro_atalhos: [None, None, None, None],
+            erros_registro_atalhos: std::array::from_fn(|_| None),
             janela_maximizada: false,
             restaurar_geometria_pendente: false,
             rect_janela_restaurada: None,
@@ -212,6 +209,101 @@ impl GhostOverlayApp {
                 "Overlay desativado."
             };
             self.leitor.falar_interface(msg);
+        }
+    }
+
+    /// Toggles the built-in overlay UI screen reader globally.
+    pub fn alternar_leitor_interface(&mut self) {
+        self.config.leitor_overlay_ativo = !self.config.leitor_overlay_ativo;
+        self.config.marcar_sujo();
+        if self.config.leitor_overlay_ativo {
+            self.leitor
+                .falar_interface("Leitor da interface do overlay ativado. Use Tab para navegar.");
+        } else {
+            self.leitor.parar_leitura();
+        }
+    }
+
+    /// Toggles an individual accessibility module globally from its customizable hotkey.
+    pub fn alternar_modulo(&mut self, card: CardFuncao) {
+        let idx = self.perfil_atual;
+
+        let modulo_ativo = match card {
+            CardFuncao::AjustesImagem => self.perfis[idx].imagem.imagem_ativa,
+            CardFuncao::FiltroDaltonismo => self.perfis[idx].daltonismo.filtro_ativo,
+            CardFuncao::MiraAuxiliar => self.mira.ativo,
+            CardFuncao::Lupa => self.lupa.ativo,
+            CardFuncao::LeitorFixo => self.leitor.ativo_fixo,
+            CardFuncao::LeitorMouse => self.leitor.ativo_mouse,
+            CardFuncao::ConfortoVisual => self.conforto.ativo,
+        };
+
+        let novo_estado = !(self.config.overlay_ativo && modulo_ativo);
+
+        if novo_estado && !self.config.overlay_ativo {
+            self.config.overlay_ativo = true;
+            self.perfis[idx].aplicar_ao_sistema(
+                true,
+                &mut self.leitor,
+                &mut self.lupa,
+                &mut self.mira,
+                &mut self.conforto,
+            );
+        }
+
+        if novo_estado && !self.perfis[idx].cards_ativos.contains(&card) {
+            self.perfis[idx].cards_ativos.push(card);
+        }
+
+        match card {
+            CardFuncao::AjustesImagem => {
+                self.perfis[idx].imagem.imagem_ativa = novo_estado;
+                self.perfis[idx].aplicar_filtros_visuais(self.config.overlay_ativo);
+            }
+            CardFuncao::FiltroDaltonismo => {
+                self.perfis[idx].daltonismo.filtro_ativo = novo_estado;
+                self.perfis[idx].aplicar_filtros_visuais(self.config.overlay_ativo);
+            }
+            CardFuncao::MiraAuxiliar => {
+                self.mira.ativo = novo_estado;
+                self.perfis[idx].mira.ativo = novo_estado;
+            }
+            CardFuncao::Lupa => {
+                self.lupa.ativo = novo_estado;
+                self.perfis[idx].lupa.lupa_ativa = novo_estado;
+                if !novo_estado {
+                    self.lupa.selecionando_centro = false;
+                }
+            }
+            CardFuncao::LeitorFixo => {
+                self.leitor.ativo_fixo = novo_estado;
+                self.perfis[idx].leitor.leitor_fixo_ativo = novo_estado;
+                if !novo_estado {
+                    self.leitor.modo_selecao = false;
+                    if !self.leitor.ativo_mouse {
+                        self.leitor.parar_leitura();
+                    }
+                }
+            }
+            CardFuncao::LeitorMouse => {
+                self.leitor.ativo_mouse = novo_estado;
+                self.perfis[idx].leitor.leitor_mouse_ativo = novo_estado;
+                if !novo_estado && !self.leitor.ativo_fixo {
+                    self.leitor.parar_leitura();
+                }
+            }
+            CardFuncao::ConfortoVisual => {
+                self.conforto.ativo = novo_estado;
+                self.perfis[idx].conforto.ativo = novo_estado;
+            }
+        }
+
+        self.config.marcar_sujo();
+
+        if self.config.leitor_overlay_ativo {
+            let estado_str = if novo_estado { "ativado" } else { "desativado" };
+            self.leitor
+                .falar_interface(&format!("{} {}.", card.titulo(), estado_str));
         }
     }
 
@@ -326,7 +418,7 @@ impl GhostOverlayApp {
     }
 
     /// Processes keybind recording and internal keyboard shortcuts for overlay
-    /// navigation, tab switching, profile selection, and toggling the UI screen reader.
+    /// navigation, tab switching, and profile selection.
     fn processar_atalhos_teclado(&mut self, ctx: &Context) {
         if let Some(acao_alvo) = self.capturando_atalho {
             if let Some(resultado) = capturar_combinacao_egui(ctx) {
@@ -355,25 +447,12 @@ impl GhostOverlayApp {
             return;
         }
 
-        let ctrl = ctx.input(|i| i.modifiers.ctrl);
-        let wants_text = ctx.wants_keyboard_input();
-
-        // Ctrl + L toggles the built-in overlay UI reader anywhere.
-        if ctrl && ctx.input(|i| i.key_pressed(Key::L)) {
-            self.config.leitor_overlay_ativo = !self.config.leitor_overlay_ativo;
-            self.config.marcar_sujo();
-            if self.config.leitor_overlay_ativo {
-                self.leitor
-                    .falar_interface("Leitor da interface do overlay ativado. Use Tab para navegar.");
-            } else {
-                self.leitor.parar_leitura();
-            }
-            return;
-        }
-
         if !self.modo_menu_interativo {
             return;
         }
+
+        let ctrl = ctx.input(|i| i.modifiers.ctrl);
+        let wants_text = ctx.wants_keyboard_input();
 
         // Ctrl + ArrowUp / ArrowDown cycles profiles inside the menu.
         if ctrl && !wants_text && ctx.input(|i| i.key_pressed(Key::ArrowUp)) {

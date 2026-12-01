@@ -341,11 +341,12 @@ impl GhostOverlayApp {
         });
     }
 
-    /// Renders the right content pane header and scrollable tab body.
+    /// Renders the right content pane header and scrollable tab body with generous
+    /// outer padding so cards sit comfortably away from window edges.
     pub(super) fn render_content_area(&mut self, ui: &mut Ui, ctx: &Context, content_rect: Rect) {
         let content_inner = Rect::from_min_max(
-            egui::pos2(content_rect.min.x + 22.0, content_rect.min.y + 18.0),
-            egui::pos2(content_rect.max.x - 18.0, content_rect.max.y - 16.0),
+            egui::pos2(content_rect.min.x + 32.0, content_rect.min.y + 24.0),
+            egui::pos2(content_rect.max.x - 24.0, content_rect.max.y - 22.0),
         );
         let mut content_ui = ui.new_child(
             egui::UiBuilder::new()
@@ -354,7 +355,7 @@ impl GhostOverlayApp {
         );
 
         self.render_header(&mut content_ui);
-        content_ui.add_space(12.0);
+        content_ui.add_space(16.0);
 
         egui::ScrollArea::vertical()
             .id_salt("scroll_conteudo_geral")
@@ -362,10 +363,10 @@ impl GhostOverlayApp {
             .show(&mut content_ui, |ui| {
                 Frame::none()
                     .inner_margin(Margin {
-                        left: 0.0,
-                        right: 18.0,
-                        top: 0.0,
-                        bottom: 12.0,
+                        left: 4.0,
+                        right: 20.0,
+                        top: 4.0,
+                        bottom: 24.0,
                     })
                     .show(ui, |ui| match self.aba_atual {
                         MenuTab::Profiles => self.renderizar_aba_perfis(ui, ctx),
@@ -380,8 +381,8 @@ impl GhostOverlayApp {
     fn render_header(&mut self, ui: &mut Ui) {
         Frame::none()
             .inner_margin(Margin {
-                left: 0.0,
-                right: 14.0,
+                left: 4.0,
+                right: 20.0,
                 top: 0.0,
                 bottom: 0.0,
             })

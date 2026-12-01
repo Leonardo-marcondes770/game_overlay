@@ -85,7 +85,7 @@ impl CardFuncao {
             Self::Lupa => "Lupa",
             Self::LeitorFixo => "Leitor Fixo",
             Self::LeitorMouse => "Leitor de Mouse",
-            Self::ConfortoVisual => "Conforto Visual",
+            Self::ConfortoVisual => "Âncoras Visuais",
         }
     }
 }

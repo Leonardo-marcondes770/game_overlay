@@ -81,9 +81,9 @@ impl GerenciadorConforto {
         let (toggled, reset, expanded) = cabecalho_card_com_toggle(
             ui,
             icones,
-            "Conforto Visual",
+            "Âncoras Visuais",
             &mut self.ativo,
-            "Restaurar conforto visual",
+            "Restaurar âncoras visuais",
         );
         if reset {
             *self = Self::default();

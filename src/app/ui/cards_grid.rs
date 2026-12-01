@@ -28,7 +28,7 @@ impl GhostOverlayApp {
 
         if self.editando_cards_perfil {
             self.render_card_edit_panel(ui, &active_cards);
-            ui.add_space(12.0);
+            ui.add_space(14.0);
         }
 
         if active_cards.is_empty() {
@@ -65,13 +65,14 @@ impl GhostOverlayApp {
             }
         }
 
-        let column_gap = 16.0;
+        let column_gap = 18.0;
+        let card_gap = 14.0;
         let total_width = ui.available_width().max(260.0);
         let card_count = display_cards.len();
         let mut video_changed = false;
         let mut slot_rects: Vec<(usize, Rect)> = Vec::with_capacity(card_count);
 
-        if total_width >= 760.0 {
+        if total_width >= 710.0 {
             let column_width = ((total_width - column_gap) / 2.0).floor();
             let midpoint = card_count.div_ceil(2);
 
@@ -82,7 +83,7 @@ impl GhostOverlayApp {
                     ui.set_width(column_width);
                     for (slot_idx, &card_type) in display_cards[..midpoint].iter().enumerate() {
                         if slot_idx > 0 {
-                            ui.add_space(12.0);
+                            ui.add_space(card_gap);
                         }
                         let rect = self.render_slot_or_placeholder(
                             ui,
@@ -101,7 +102,7 @@ impl GhostOverlayApp {
                     for (offset, &card_type) in display_cards[midpoint..].iter().enumerate() {
                         let slot_idx = midpoint + offset;
                         if offset > 0 {
-                            ui.add_space(12.0);
+                            ui.add_space(card_gap);
                         }
                         let rect = self.render_slot_or_placeholder(
                             ui,
@@ -118,7 +119,7 @@ impl GhostOverlayApp {
         } else {
             for (slot_idx, &card_type) in display_cards.iter().enumerate() {
                 if slot_idx > 0 {
-                    ui.add_space(12.0);
+                    ui.add_space(card_gap);
                 }
                 let rect = self.render_slot_or_placeholder(
                     ui,

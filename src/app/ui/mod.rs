@@ -160,6 +160,11 @@ impl GhostOverlayApp {
     /// Renders the main overlay window with a square desktop title bar (minimize,
     /// maximize/restore, close), left navigation sidebar, and right module area.
     pub(in crate::app) fn render_main_window(&mut self, ctx: &Context) {
+        let screen_rect = ctx.screen_rect();
+        if screen_rect.width() < 200.0 || screen_rect.height() < 200.0 {
+            return;
+        }
+
         let monitor = primary_monitor_rect(ctx);
         let initial_width = (monitor.width() * 0.80).clamp(1040.0, 1280.0);
         let initial_height = (monitor.height() * 0.80).clamp(640.0, 780.0);

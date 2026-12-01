@@ -8,6 +8,8 @@ use global_hotkey::{
 };
 use serde::{Deserialize, Serialize};
 
+pub const TOTAL_ACOES_ATALHO: usize = 12;
+
 fn egui_key_to_code(key: Key) -> Option<Code> {
     match key {
         Key::F1 => Some(Code::F1),
@@ -95,14 +97,30 @@ pub enum AcaoAtalho {
     DesativarOverlay,
     PerfilAnterior,
     ProximoPerfil,
+    AlternarLeitorInterface,
+    AlternarAjustesImagem,
+    AlternarFiltroDaltonismo,
+    AlternarMiraAuxiliar,
+    AlternarLupa,
+    AlternarLeitorFixo,
+    AlternarLeitorMouse,
+    AlternarConfortoVisual,
 }
 
 impl AcaoAtalho {
-    pub const TODAS: [AcaoAtalho; 4] = [
+    pub const TODAS: [AcaoAtalho; TOTAL_ACOES_ATALHO] = [
         AcaoAtalho::AbrirFecharOverlay,
         AcaoAtalho::DesativarOverlay,
         AcaoAtalho::PerfilAnterior,
         AcaoAtalho::ProximoPerfil,
+        AcaoAtalho::AlternarLeitorInterface,
+        AcaoAtalho::AlternarAjustesImagem,
+        AcaoAtalho::AlternarFiltroDaltonismo,
+        AcaoAtalho::AlternarMiraAuxiliar,
+        AcaoAtalho::AlternarLupa,
+        AcaoAtalho::AlternarLeitorFixo,
+        AcaoAtalho::AlternarLeitorMouse,
+        AcaoAtalho::AlternarConfortoVisual,
     ];
 
     pub fn indice(self) -> usize {
@@ -111,6 +129,14 @@ impl AcaoAtalho {
             Self::DesativarOverlay => 1,
             Self::PerfilAnterior => 2,
             Self::ProximoPerfil => 3,
+            Self::AlternarLeitorInterface => 4,
+            Self::AlternarAjustesImagem => 5,
+            Self::AlternarFiltroDaltonismo => 6,
+            Self::AlternarMiraAuxiliar => 7,
+            Self::AlternarLupa => 8,
+            Self::AlternarLeitorFixo => 9,
+            Self::AlternarLeitorMouse => 10,
+            Self::AlternarConfortoVisual => 11,
         }
     }
 
@@ -120,6 +146,14 @@ impl AcaoAtalho {
             Self::DesativarOverlay => "Ativar / desativar overlay",
             Self::PerfilAnterior => "Perfil anterior (Subir)",
             Self::ProximoPerfil => "Próximo perfil (Descer)",
+            Self::AlternarLeitorInterface => "Ativar / desativar leitor da interface",
+            Self::AlternarAjustesImagem => "Módulo: Ajustes de Imagem",
+            Self::AlternarFiltroDaltonismo => "Módulo: Filtro de Daltonismo",
+            Self::AlternarMiraAuxiliar => "Módulo: Mira na Tela",
+            Self::AlternarLupa => "Módulo: Lupa",
+            Self::AlternarLeitorFixo => "Módulo: Leitor Fixo",
+            Self::AlternarLeitorMouse => "Módulo: Leitor de Mouse",
+            Self::AlternarConfortoVisual => "Módulo: Âncoras Visuais",
         }
     }
 
@@ -129,6 +163,22 @@ impl AcaoAtalho {
             Self::DesativarOverlay => "Liga ou pausa todos os módulos ativos sem fechar o aplicativo.",
             Self::PerfilAnterior => "Volta para o perfil anterior na lista de perfis salvos.",
             Self::ProximoPerfil => "Avança para o próximo perfil na lista de perfis salvos.",
+            Self::AlternarLeitorInterface => {
+                "Ativa ou desativa a narração por voz dos controles e botões da interface."
+            }
+            Self::AlternarAjustesImagem => {
+                "Liga ou desliga os ajustes de brilho, contraste e saturação do perfil atual."
+            }
+            Self::AlternarFiltroDaltonismo => {
+                "Liga ou desliga o filtro de daltonismo configurado no perfil atual."
+            }
+            Self::AlternarMiraAuxiliar => "Liga ou desliga a mira auxiliar na tela.",
+            Self::AlternarLupa => "Liga ou desliga a lupa de ampliação.",
+            Self::AlternarLeitorFixo => "Liga ou desliga a leitura OCR da região fixa.",
+            Self::AlternarLeitorMouse => "Liga ou desliga a leitura OCR ao parar o cursor.",
+            Self::AlternarConfortoVisual => {
+                "Liga ou desliga as âncoras visuais e a vinheta para redução de cinetose."
+            }
         }
     }
 }
@@ -214,6 +264,22 @@ pub struct ConfigAtalhos {
     pub perfil_anterior: AtalhoTeclado,
     #[serde(default = "default_atalho_proximo_perfil", alias = "trocar_perfil")]
     pub proximo_perfil: AtalhoTeclado,
+    #[serde(default = "default_atalho_leitor_interface")]
+    pub leitor_interface: AtalhoTeclado,
+    #[serde(default = "default_atalho_ajustes_imagem")]
+    pub modulo_ajustes_imagem: AtalhoTeclado,
+    #[serde(default = "default_atalho_filtro_daltonismo")]
+    pub modulo_filtro_daltonismo: AtalhoTeclado,
+    #[serde(default = "default_atalho_mira_auxiliar")]
+    pub modulo_mira_auxiliar: AtalhoTeclado,
+    #[serde(default = "default_atalho_lupa")]
+    pub modulo_lupa: AtalhoTeclado,
+    #[serde(default = "default_atalho_leitor_fixo")]
+    pub modulo_leitor_fixo: AtalhoTeclado,
+    #[serde(default = "default_atalho_leitor_mouse")]
+    pub modulo_leitor_mouse: AtalhoTeclado,
+    #[serde(default = "default_atalho_conforto_visual")]
+    pub modulo_conforto_visual: AtalhoTeclado,
 }
 
 pub fn default_atalho_abrir_fechar() -> AtalhoTeclado {
@@ -256,6 +322,54 @@ pub fn default_atalho_proximo_perfil() -> AtalhoTeclado {
     }
 }
 
+pub fn default_atalho_leitor_interface() -> AtalhoTeclado {
+    AtalhoTeclado {
+        habilitado: true,
+        ctrl: true,
+        shift: false,
+        alt: false,
+        tecla: Key::L,
+    }
+}
+
+fn default_atalho_modulo_desativado(tecla: Key) -> AtalhoTeclado {
+    AtalhoTeclado {
+        habilitado: false,
+        ctrl: true,
+        shift: false,
+        alt: true,
+        tecla,
+    }
+}
+
+pub fn default_atalho_ajustes_imagem() -> AtalhoTeclado {
+    default_atalho_modulo_desativado(Key::Num1)
+}
+
+pub fn default_atalho_filtro_daltonismo() -> AtalhoTeclado {
+    default_atalho_modulo_desativado(Key::Num2)
+}
+
+pub fn default_atalho_mira_auxiliar() -> AtalhoTeclado {
+    default_atalho_modulo_desativado(Key::Num3)
+}
+
+pub fn default_atalho_lupa() -> AtalhoTeclado {
+    default_atalho_modulo_desativado(Key::Num4)
+}
+
+pub fn default_atalho_leitor_fixo() -> AtalhoTeclado {
+    default_atalho_modulo_desativado(Key::Num5)
+}
+
+pub fn default_atalho_leitor_mouse() -> AtalhoTeclado {
+    default_atalho_modulo_desativado(Key::Num6)
+}
+
+pub fn default_atalho_conforto_visual() -> AtalhoTeclado {
+    default_atalho_modulo_desativado(Key::Num7)
+}
+
 impl Default for ConfigAtalhos {
     fn default() -> Self {
         Self {
@@ -263,6 +377,14 @@ impl Default for ConfigAtalhos {
             desativar_overlay: default_atalho_desativar(),
             perfil_anterior: default_atalho_perfil_anterior(),
             proximo_perfil: default_atalho_proximo_perfil(),
+            leitor_interface: default_atalho_leitor_interface(),
+            modulo_ajustes_imagem: default_atalho_ajustes_imagem(),
+            modulo_filtro_daltonismo: default_atalho_filtro_daltonismo(),
+            modulo_mira_auxiliar: default_atalho_mira_auxiliar(),
+            modulo_lupa: default_atalho_lupa(),
+            modulo_leitor_fixo: default_atalho_leitor_fixo(),
+            modulo_leitor_mouse: default_atalho_leitor_mouse(),
+            modulo_conforto_visual: default_atalho_conforto_visual(),
         }
     }
 }
@@ -274,6 +396,14 @@ impl ConfigAtalhos {
             AcaoAtalho::DesativarOverlay => &self.desativar_overlay,
             AcaoAtalho::PerfilAnterior => &self.perfil_anterior,
             AcaoAtalho::ProximoPerfil => &self.proximo_perfil,
+            AcaoAtalho::AlternarLeitorInterface => &self.leitor_interface,
+            AcaoAtalho::AlternarAjustesImagem => &self.modulo_ajustes_imagem,
+            AcaoAtalho::AlternarFiltroDaltonismo => &self.modulo_filtro_daltonismo,
+            AcaoAtalho::AlternarMiraAuxiliar => &self.modulo_mira_auxiliar,
+            AcaoAtalho::AlternarLupa => &self.modulo_lupa,
+            AcaoAtalho::AlternarLeitorFixo => &self.modulo_leitor_fixo,
+            AcaoAtalho::AlternarLeitorMouse => &self.modulo_leitor_mouse,
+            AcaoAtalho::AlternarConfortoVisual => &self.modulo_conforto_visual,
         }
     }
 
@@ -283,6 +413,14 @@ impl ConfigAtalhos {
             AcaoAtalho::DesativarOverlay => &mut self.desativar_overlay,
             AcaoAtalho::PerfilAnterior => &mut self.perfil_anterior,
             AcaoAtalho::ProximoPerfil => &mut self.proximo_perfil,
+            AcaoAtalho::AlternarLeitorInterface => &mut self.leitor_interface,
+            AcaoAtalho::AlternarAjustesImagem => &mut self.modulo_ajustes_imagem,
+            AcaoAtalho::AlternarFiltroDaltonismo => &mut self.modulo_filtro_daltonismo,
+            AcaoAtalho::AlternarMiraAuxiliar => &mut self.modulo_mira_auxiliar,
+            AcaoAtalho::AlternarLupa => &mut self.modulo_lupa,
+            AcaoAtalho::AlternarLeitorFixo => &mut self.modulo_leitor_fixo,
+            AcaoAtalho::AlternarLeitorMouse => &mut self.modulo_leitor_mouse,
+            AcaoAtalho::AlternarConfortoVisual => &mut self.modulo_conforto_visual,
         }
     }
 
@@ -292,6 +430,14 @@ impl ConfigAtalhos {
             AcaoAtalho::DesativarOverlay => default_atalho_desativar(),
             AcaoAtalho::PerfilAnterior => default_atalho_perfil_anterior(),
             AcaoAtalho::ProximoPerfil => default_atalho_proximo_perfil(),
+            AcaoAtalho::AlternarLeitorInterface => default_atalho_leitor_interface(),
+            AcaoAtalho::AlternarAjustesImagem => default_atalho_ajustes_imagem(),
+            AcaoAtalho::AlternarFiltroDaltonismo => default_atalho_filtro_daltonismo(),
+            AcaoAtalho::AlternarMiraAuxiliar => default_atalho_mira_auxiliar(),
+            AcaoAtalho::AlternarLupa => default_atalho_lupa(),
+            AcaoAtalho::AlternarLeitorFixo => default_atalho_leitor_fixo(),
+            AcaoAtalho::AlternarLeitorMouse => default_atalho_leitor_mouse(),
+            AcaoAtalho::AlternarConfortoVisual => default_atalho_conforto_visual(),
         };
     }
 
@@ -348,7 +494,7 @@ pub fn capturar_combinacao_egui(ctx: &Context) -> Option<ResultadoCapturaAtalho>
 pub struct GerenciadorHotkeysGlobais {
     manager: GlobalHotKeyManager,
     config_aplicada: Option<ConfigAtalhos>,
-    registrados: [Option<HotKey>; 4],
+    registrados: [Option<HotKey>; TOTAL_ACOES_ATALHO],
 }
 
 impl GerenciadorHotkeysGlobais {
@@ -358,7 +504,7 @@ impl GerenciadorHotkeysGlobais {
         Self {
             manager,
             config_aplicada: None,
-            registrados: [None, None, None, None],
+            registrados: std::array::from_fn(|_| None),
         }
     }
 
@@ -375,8 +521,8 @@ impl GerenciadorHotkeysGlobais {
         &mut self,
         config: &ConfigAtalhos,
         pausado_para_captura: bool,
-    ) -> [Option<String>; 4] {
-        let mut erros = [None, None, None, None];
+    ) -> [Option<String>; TOTAL_ACOES_ATALHO] {
+        let mut erros = std::array::from_fn(|_| None);
 
         if pausado_para_captura {
             if self.config_aplicada.is_some() {
